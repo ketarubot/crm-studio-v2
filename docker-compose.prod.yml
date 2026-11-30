@@ -22,9 +22,15 @@ x-app: &app
     OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-}
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     GEMINI_IMAGE_MODEL: ${GEMINI_IMAGE_MODEL:-}
+    # Vertex AI(GEMINI_AUTH_MODE=vertex): 자격 증명 파일은 ./secrets/vertex-credentials.json을 읽기 전용으로 붙입니다
+    GEMINI_AUTH_MODE: ${GEMINI_AUTH_MODE:-}
+    GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+    GOOGLE_CLOUD_LOCATION: ${GOOGLE_CLOUD_LOCATION:-global}
+    GOOGLE_APPLICATION_CREDENTIALS: ${GOOGLE_APPLICATION_CREDENTIALS:-}
     PRICE_FILE: ${PRICE_FILE:-}
   volumes:
     - blobs:/data/blobs
+    - ./secrets:/run/secrets/crm:ro
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -65,7 +71,8 @@ services:
     <<: *app
     command: ["server"]
     ports:
-      - "${PORT:-8787}:8787"
+      # BIND_IP로 내부망 주소에만 열 수 있습니다(예: 10.0.0.5). 기본은 모든 주소
+      - "${BIND_IP:-0.0.0.0}:${PORT:-8787}:8787"
 
   worker:
     <<: *app

@@ -1,3 +1,5 @@
+import { GoogleTokenSource } from "./google-auth.js";
+import type { GeminiAuth } from "./gemini.js";
 /**
  * 작업별 모델 설정을 한 곳에서 관리합니다(11장 #2).
  * 제공자 배정: 텍스트·비전은 OpenAI, 이미지는 Gemini/Vertex(Q5 유지).
@@ -8,8 +10,8 @@ export type ModelTask = "text" | "vision" | "score" | "translate" | "translate_v
 export interface ProviderConfig {
   openai: { apiKey: string; baseUrl: string } | null;
   models: Partial<Record<ModelTask, string>>;
-  /** 이미지 생성(Gemini). Vertex 경로는 아직 없음 */
-  gemini: { apiKey: string; model: string } | null;
+  /** 이미지 생성(Gemini API 키 또는 Vertex AI). GEMINI_AUTH_MODE=vertex면 Vertex */
+  gemini: ({ mode: "api_key"; apiKey: string } | { mode: "vertex"; project: string; location: string; credentialsFile: string }) & { model: string } | null;
 }
 
 const MODEL_ENV: Record<ModelTask, string> = {
@@ -36,7 +38,17 @@ export function providerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pro
   const gKey = env.GEMINI_API_KEY?.trim();
   const gModel = env.GEMINI_IMAGE_MODEL?.trim();
   if (gModel && !MODEL_NAME_RE.test(gModel)) throw new Error("GEMINI_IMAGE_MODEL 형식이 올바르지 않습니다.");
-  return { openai: apiKey ? { apiKey, baseUrl } : null, models, gemini: gKey && gModel ? { apiKey: gKey, model: gModel } : null };
+  let gemini: ProviderConfig["gemini"] = null;
+  if (env.GEMINI_AUTH_MODE?.trim() === "vertex") {
+    const project = env.GOOGLE_CLOUD_PROJECT?.trim() ?? "";
+    const location = env.GOOGLE_CLOUD_LOCATION?.trim() || "global";
+    const credentialsFile = env.GOOGLE_APPLICATION_CREDENTIALS?.trim() ?? "";
+    // F-46: 클라우드 프로젝트 id·리전 형식 검증
+    if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) throw new Error("GOOGLE_CLOUD_PROJECT 형식이 올바르지 않습니다.");
+    if (!/^(global|[a-z]+-[a-z]+\d+)$/.test(location)) throw new Error("GOOGLE_CLOUD_LOCATION 형식이 올바르지 않습니다.");
+    if (gModel && credentialsFile) gemini = { mode: "vertex", project, location, credentialsFile, model: gModel };
+  } else if (gKey && gModel) gemini = { mode: "api_key", apiKey: gKey, model: gModel };
+  return { openai: apiKey ? { apiKey, baseUrl } : null, models, gemini };
 }
 
 /**
@@ -60,4 +72,11 @@ export function modelFor(cfg: ProviderConfig, task: ModelTask): string | null {
 export function providerStatus(cfg: ProviderConfig) {
   const has = (t: ModelTask) => !!cfg.openai && !!cfg.models[t];
   return { text: has("text"), vision: has("vision"), image: !!cfg.gemini, embedding: has("embedding") };
+}
+
+/** 설정으로 이미지 렌더러 인증을 만듭니다(Vertex 토큰은 메모리에만 캐시). */
+export function geminiAuthFrom(g: NonNullable<ProviderConfig["gemini"]>): GeminiAuth {
+  return g.mode === "vertex"
+    ? { kind: "vertex", project: g.project, location: g.location, tokens: GoogleTokenSource.fromFile(g.credentialsFile) }
+    : { kind: "api_key", apiKey: g.apiKey };
 }

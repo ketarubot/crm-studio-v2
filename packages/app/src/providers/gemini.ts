@@ -1,9 +1,13 @@
 import sharp from "sharp";
 import { sha256Hex } from "@crm/domain";
 import { ProviderError, type AiCallRecord, type ImageRenderer, type ImageRenderInput } from "../ports.js";
+import { GoogleTokenError, type TokenSource } from "./google-auth.js";
+
+/** Gemini API 키 또는 Vertex AI(OAuth 토큰). 프로젝트 id·리전은 설정에서 형식을 검증합니다. */
+export type GeminiAuth = { kind: "api_key"; apiKey: string } | { kind: "vertex"; project: string; location: string; tokens: TokenSource };
 
 export interface GeminiImageOptions {
-  apiKey: string;
+  auth: GeminiAuth;
   model: string;
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -40,7 +44,7 @@ export class GeminiImageRenderer implements ImageRenderer {
   async render(input: ImageRenderInput) {
     const refs = input.references ?? [];
     const promptSha256 = sha256Hex(JSON.stringify([this.opts.model, input.prompt, input.aspectRatio, refs.map((r) => sha256Hex(r.data))]));
-    const base = { purpose: "image.render", provider: "gemini", model: this.opts.model, promptSha256 };
+    const base = { purpose: "image.render", provider: this.opts.auth.kind === "vertex" ? "vertex" : "gemini", model: this.opts.model, promptSha256 };
     const calls: AiCallRecord[] = [];
     const body = JSON.stringify({
       contents: [
@@ -51,14 +55,29 @@ export class GeminiImageRenderer implements ImageRenderer {
       ],
       generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: nearestAspect(input.aspectRatio) } },
     });
-    const url = `${(this.opts.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "")}/models/${encodeURIComponent(this.opts.model)}:generateContent`;
+    const auth = this.opts.auth;
+    const model = encodeURIComponent(this.opts.model);
+    const url =
+      auth.kind === "api_key"
+        ? `${(this.opts.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "")}/models/${model}:generateContent`
+        : `${(this.opts.baseUrl ?? `https://${auth.location === "global" ? "" : `${auth.location}-`}aiplatform.googleapis.com/v1`).replace(/\/+$/, "")}/projects/${auth.project}/locations/${auth.location}/publishers/google/models/${model}:generateContent`;
     for (let attempt = 0; ; attempt++) {
       const started = Date.now();
+      let authHeader: Record<string, string>;
+      if (auth.kind === "api_key") authHeader = { "x-goog-api-key": auth.apiKey };
+      else {
+        try {
+          authHeader = { authorization: `Bearer ${await auth.tokens.token()}` };
+        } catch (err) {
+          // 토큰 교환은 과금 호출이 아니므로 기록하지 않습니다. 메시지는 검증된 문장만.
+          throw new ProviderError("failed", err instanceof GoogleTokenError ? err.message : "Vertex 인증에 실패했습니다.", calls);
+        }
+      }
       let res: Response;
       try {
         res = await this.doFetch(url, {
           method: "POST",
-          headers: { "x-goog-api-key": this.opts.apiKey, "content-type": "application/json" },
+          headers: { ...authHeader, "content-type": "application/json" },
           body,
           signal: AbortSignal.timeout(this.opts.timeoutMs ?? 180_000),
         });
@@ -94,7 +113,7 @@ export class GeminiImageRenderer implements ImageRenderer {
         continue;
       }
       calls.push({ ...base, outcome: "provider_error", errorCode: res.status === 401 || res.status === 403 ? "unauthorized" : String(res.status), durationMs });
-      throw new ProviderError("failed", res.status === 401 || res.status === 403 ? "이미지 제공자 인증에 실패했습니다. API 키를 확인하세요." : "이미지 제공자가 요청을 거부했습니다.", calls);
+      throw new ProviderError("failed", res.status === 401 || res.status === 403 ? auth.kind === "vertex" ? "이미지 제공자 인증에 실패했습니다. Vertex 자격 증명과 프로젝트 권한을 확인하세요." : "이미지 제공자 인증에 실패했습니다. API 키를 확인하세요." : "이미지 제공자가 요청을 거부했습니다.", calls);
     }
   }
 }

@@ -58,7 +58,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 ```
 
 - 의존 방향: `server/worker → app → db, domain`. `domain`은 아무것도 import하지 않는다(브라우저에서도 쓸 수 있게 유지).
-- AI 제공자는 `ports.ts`의 인터페이스(TextModel, CandidateGenerator, ImageRenderer, BlobStore …)로만 쓴다. 텍스트는 `OpenAiTextModel`(Responses API 구조화 출력), 이미지 어댑터는 아직 없다(`unconfiguredRenderer`).
+- AI 제공자는 `ports.ts`의 인터페이스(TextModel, CandidateGenerator, ImageRenderer, BlobStore …)로만 쓴다. 텍스트는 `OpenAiTextModel`(Responses API 구조화 출력), 이미지는 `GeminiImageRenderer`(API 키 또는 Vertex). 없으면 `unconfiguredRenderer`.
 - 비전(특징 채우기)은 `OPENAI_VISION_MODEL`을 쓰는 같은 `OpenAiTextModel`에 `images`를 넣어 부른다.
 - 모델 이름은 환경 변수(`OPENAI_TEXT_MODEL` 등, `.env.example`)로만 정하고 `providers/models.ts` 한 곳에서 읽는다. 키나 모델이 없으면 "AI 제공자가 설정되지 않았습니다."로 실패한다. 앱 코드에 가짜·샘플 제공자를 넣지 않는다(원칙 5). 화면 확인은 테스트용 스크립트 모델로 대기 작업을 처리해서 한다.
 - 화면은 서버가 계산한 판정(`stages`, `estimate`)만 보여 주고 규칙을 다시 구현하지 않는다. 입력 안내 문구는 `FIELD_HELP`를 쓴다.
@@ -111,7 +111,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **image 생성(재개 아님)은 제품 특징 게이트를 통과해야 한다**: 제품 이미지 슬롯에 연결된 제품은 제품 형태 레퍼런스 1장 이상 + 현재 레퍼런스로 확정한 특징 + 편집 중 값이 확정본과 같음. 테스트에서 image 단계가 필요하면 `confirmProductForImages`를 쓴다.
 - **동기 AI 호출(필드 제안·특징 채우기·AI 수정 제안)은 잠금 밖에서 부르고, 저장할 때 입력(초안 id, 레퍼런스 키)이 바뀌었으면 409로 거부**한다. 제공자가 없으면 503, 429는 429.
 - **이미지 작업(F-24, F-26~F-29)**: 1장마다 렌더 체크포인트(`render:`/`regen:`/`manual:`)와 검사 체크포인트(`check:`). 검사 fail이면 전체 흐름(mode=full)에서만 1번 자동 재생성. 검사기(비전 모델)가 없거나 호출이 실패하면 `image_reviews.status='error'`(최종 승인 전 확인 대상), 검사 429는 error를 남기고 waiting_retry. 같은 해시·인정 규칙 버전이면 다시 검사하지 않는다.
-- 이미지 제공자는 Gemini API(`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`). Vertex 경로는 없다. 상대 경로 `BLOB_DIR`는 `resolveDataDir`로 워크스페이스 루트 기준으로 푼다(서버·워커가 같은 저장소를 보도록).
+- 이미지 제공자는 Gemini API(`GEMINI_API_KEY`) 또는 Vertex AI(`GEMINI_AUTH_MODE=vertex`, `GOOGLE_CLOUD_PROJECT`·`GOOGLE_CLOUD_LOCATION`·`GOOGLE_APPLICATION_CREDENTIALS`, authorized_user·service_account), 모델은 `GEMINI_IMAGE_MODEL`. Vertex 토큰은 `GoogleTokenSource`가 메모리에만 캐시한다. 상대 경로 `BLOB_DIR`는 `resolveDataDir`로 워크스페이스 루트 기준으로 푼다(서버·워커가 같은 저장소를 보도록).
 - **조립(R-09~R-13)**: 이미지 단계를 고르면 `createAssemblyFromSelections`가 같은 트랜잭션에서 조립본을 만든다. 조립 수정(`editAssembly`의 ops)은 앞 단계를 무효화하지 않고 `assembly_edits`에 before/after를 남긴다. 카피를 고치면 `checkCopy`를 바로 돌려 `assembly_slots.policy_issues`에 저장(저장은 막지 않고 최종 승인을 막음). 조립에서 이미지 재생성은 조립 소유 이미지(`images.assembly_id`).
 - **이메일 HTML은 `@crm/email`의 문자열 템플릿**(React 대신: 결정적 바이트와 의존성 최소화). 미리보기는 Shadow DOM, 모바일 규칙은 `.m375` 범위 CSS로 같은 마크업에 적용. 자유 배치 POD는 Playwright로 2배 렌더링해 `pod_renders`에 해시로 고정하고, 입력 해시가 같으면 다시 렌더링하지 않는다. 헤드리스 렌더링 입력은 data URL만 쓰고 네트워크 요청은 막는다.
 - **최종 승인(R-14, F-34, F-35)**: 경고(검사 fail·error/결과 없음, 가독성, 점수선 미달, 번역 미해결)는 `warning_hash`가 지금 계산한 값과 같은 확인 기록이 있어야 통과. 카피 정책 위반·이미지 없음·파일 해시 불일치·자유 배치 alt/렌더 누락·번역 미확인은 확인으로 넘길 수 없는 막는 항목. 승인 때 언어별 내보내기 HTML(상대 경로 `images/<sha>.<ext>`)의 sha256을 저장하고, ZIP을 만들 때 다시 계산해 다르면 409.

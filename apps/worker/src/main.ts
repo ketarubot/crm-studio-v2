@@ -9,6 +9,7 @@ import {
   OpenAiEmbedder,
   drainJobs,
   modelFor,
+  geminiAuthFrom,
   providerConfigFromEnv,
   recoverInterruptedJobs,
   unconfiguredGenerator,
@@ -39,7 +40,7 @@ const deps = {
   embedder: providers.openai && providers.models.embedding ? new OpenAiEmbedder({ ...providers.openai, model: providers.models.embedding }) : null,
   // 제공자가 없으면 몰래 대체하지 않고 실패를 그대로 알립니다(원칙 5). 이미지 제공자는 6단계에서 연결합니다.
   generator: textModel ? new LoopCandidateGenerator(textModel) : unconfiguredGenerator,
-  renderer: providers.gemini ? new GeminiImageRenderer(providers.gemini) : unconfiguredRenderer,
+  renderer: providers.gemini ? new GeminiImageRenderer({ auth: geminiAuthFrom(providers.gemini), model: providers.gemini.model }) : unconfiguredRenderer,
   // 이미지 AI 검사는 비전 모델(OpenAI). 없으면 검사 결과가 error로 남아 최종 승인 전 확인 대상이 됩니다.
   checker: providers.openai && providers.models.vision ? new OpenAiTextModel({ ...providers.openai, model: providers.models.vision }) : null,
   blobs: new LocalBlobStore(resolveDataDir(process.env.BLOB_DIR ?? ".data/blobs")),
