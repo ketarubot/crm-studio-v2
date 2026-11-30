@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db, type DbOrTx } from "@crm/db";
-import type { AiCallRecord, BlobStore, CandidateGenerator, ImageRenderer } from "../ports.js";
+import type { AiCallRecord, BlobStore, CandidateGenerator, ImageRenderer, TextModel } from "../ports.js";
 import type { JobRow } from "../queue.js";
 import type { ProjectRow } from "../project-tx.js";
 
@@ -9,6 +9,8 @@ export interface JobDeps {
   generator: CandidateGenerator;
   renderer: ImageRenderer;
   blobs: BlobStore;
+  /** 이미지 AI 검사용 비전 모델(F-26). 없으면 검사 결과는 error(최종 승인 전 확인 대상) */
+  checker?: TextModel | null;
 }
 
 /** 과금된 AI 호출 기록. 결과를 버리더라도 남도록 별도로 즉시 저장합니다(4.7). */

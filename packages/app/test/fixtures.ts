@@ -119,17 +119,20 @@ export class FakeGenerator implements CandidateGenerator {
 
 /** 합성 이미지 렌더러. failAt번째 호출에서 지정한 오류를 냅니다. */
 export class FakeRenderer implements ImageRenderer {
+  acceptsReferences = true;
+  inputs: { prompt: string; references: number }[] = [];
   count = 0;
   failAt: number | null = null;
   failKind: "rate_limited" | "failed" = "rate_limited";
 
-  async render(input: { slotKey: string; prompt: string }) {
+  async render(input: { slotKey: string; prompt: string; references?: { mime: string; data: Uint8Array }[] }) {
     this.count++;
+    this.inputs.push({ prompt: input.prompt, references: input.references?.length ?? 0 });
     if (this.failAt !== null && this.count === this.failAt) {
       throw new ProviderError(this.failKind, "한도", [call("image.render", this.failKind === "rate_limited" ? "rate_limited" : "provider_error")]);
     }
-    const bytes = new TextEncoder().encode(`img:${input.slotKey}:${input.prompt}:${this.count}`);
-    return { bytes, mime: "image/png", width: 8, height: 6, call: call("image.render") };
+    const bytes = await sharp({ create: { width: 64, height: 48, channels: 3, background: { r: (this.count * 40) % 255, g: 120, b: 200 } } }).png().toBuffer();
+    return { bytes: new Uint8Array(bytes), mime: "image/png", width: 64, height: 48, calls: [call("image.render")] };
   }
 }
 

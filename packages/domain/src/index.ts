@@ -14,3 +14,4 @@ export * from "./policy.js";
 export * from "./diversity.js";
 export * from "./generation.js";
 export * from "./features.js";
+export * from "./image-check.js";

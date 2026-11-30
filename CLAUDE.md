@@ -36,12 +36,13 @@ packages/domain     순수 함수(DB·네트워크 없음, 화면도 import): �
                     단계 판정(evaluateStages/assertCanGenerate/assertCanSelect), POD 구조, 로케일 정책, 계정 규칙, 한국어 메시지(MSG),
                     프리셋(presets.ts: 페르소나·카테고리·장면 템플릿·채점 기준·예제), 입력 안내(input-help.ts), 예상 호출 수(estimate.ts),
                     정책 검사(policy.ts, F-13), 다양성·순서 탐색(diversity.ts, F-12), 후보 검증·프롬프트·생성 루프(generation.ts, F-11),
-                    제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04)
+                    제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04), 렌더 프롬프트·이미지 검사(image-check.ts)
 packages/db         Drizzle 스키마(schema.ts), 마이그레이션(0000_init, 0001_guards: 추가만·닫힘 1회 트리거, 앱 역할 권한), 연결
 packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜잭션(withProjectMutation), 상태 스냅샷, 무효화 적용(applyOps),
                     단계 엔진(requestGenerate/selectCandidate/resumeJob), 설정·브리프·POD 구조·예제(setup.ts),
                     피드백·라운드·편집·AI 수정 제안(candidates.ts), 업로드 정규화·품질 경고(images.ts, sharp),
-                    제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
+                    제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
+                    프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
                     제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
@@ -101,6 +102,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **업로드 사진은 정규화한 뒤에만 저장**(형식 확인, 장당 5MB, 픽셀 2천만 이하는 헤더로 먼저 확인, EXIF 회전, 흰 배경 합성, 긴 변 1600px JPEG q90). 품질 경고는 막지 않는다. 레퍼런스 역할을 바꾸면 행을 닫고 같은 파일로 새 행을 만든다(역할은 레퍼런스 키의 일부).
 - **image 생성(재개 아님)은 제품 특징 게이트를 통과해야 한다**: 제품 이미지 슬롯에 연결된 제품은 제품 형태 레퍼런스 1장 이상 + 현재 레퍼런스로 확정한 특징 + 편집 중 값이 확정본과 같음. 테스트에서 image 단계가 필요하면 `confirmProductForImages`를 쓴다.
 - **동기 AI 호출(필드 제안·특징 채우기·AI 수정 제안)은 잠금 밖에서 부르고, 저장할 때 입력(초안 id, 레퍼런스 키)이 바뀌었으면 409로 거부**한다. 제공자가 없으면 503, 429는 429.
+- **이미지 작업(F-24, F-26~F-29)**: 1장마다 렌더 체크포인트(`render:`/`regen:`/`manual:`)와 검사 체크포인트(`check:`). 검사 fail이면 전체 흐름(mode=full)에서만 1번 자동 재생성. 검사기(비전 모델)가 없거나 호출이 실패하면 `image_reviews.status='error'`(최종 승인 전 확인 대상), 검사 429는 error를 남기고 waiting_retry. 같은 해시·인정 규칙 버전이면 다시 검사하지 않는다.
+- 이미지 제공자는 Gemini API(`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`). Vertex 경로는 없다. 상대 경로 `BLOB_DIR`는 `resolveDataDir`로 워크스페이스 루트 기준으로 푼다(서버·워커가 같은 저장소를 보도록).
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
 - 세션: 무작위 32바이트, DB에는 sha256만, 7일, 쿠키 httpOnly + SameSite=Strict + (https면) Secure, 경로는 BASE_PATH. 비밀번호는 scrypt, 로그인 실패 문구는 하나("로그인 정보가 올바르지 않습니다."). 레이트 리밋은 IP·아이디별.
@@ -114,7 +117,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [ ] 3b. 캡처 추출(F-08), URL 수집(R-03) — 12장에 따라 뒤로 미룸
 - [x] 4. 텍스트 생성: OpenAI 어댑터, 후보 생성 루프(F-10, F-11), 정책 검사(F-13), 다양성·순서 탐색(F-12), 피드백·라운드(F-15, F-16), 편집·AI 수정 제안(F-17), 순서·카피 화면
 - [x] 5. 제품 입력: 레퍼런스 업로드·정규화·품질 경고(F-19, F-20), POD 연출 레퍼런스(F-21), 특징 필드 제안·채우기·수정·확정과 이미지 게이트(R-04), 제품 특징 화면
-- [ ] 6~11. 이미지 파이프라인, 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
+- [x] 6. 이미지 파이프라인: 프롬프트 검수 게이트(F-23), 렌더·체크포인트(F-24, R-08), Gemini 어댑터, AI 검사(F-26), 자동 재생성(F-27), 재검사·개별 재생성(F-28), 429 재개(F-29), 이미지 화면
+- [ ] 7~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

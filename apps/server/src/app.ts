@@ -21,6 +21,13 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  approveRender,
+  editImagePrompt,
+  imageDetails,
+  readImageFile,
+  recheckImage,
+  regenerateImage,
+  rerenderStale,
   analyzeFeatures,
   confirmFeatures,
   proposeFeatureFields,
@@ -277,6 +284,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.post("/projects/:id/products/:pid/features", productMutation((id, pid, b, a) => saveFeatureDraft(db, a, id, pid, b)));
       api.post("/projects/:id/products/:pid/analyze", productMutation((id, pid, b, a) => analyzeFeatures(db, deps.visionModel ?? null, deps.blobs, a, id, pid, b)));
       api.post("/projects/:id/products/:pid/confirm", productMutation((id, pid, b, a) => confirmFeatures(db, a, id, pid, b)));
+      // 이미지 파이프라인(F-23, F-24, F-28)
+      const jobRoute =
+        (fn: (db: Db, actor: { ownerId: string; actorUserId: string }, id: string, body: unknown) => Promise<{ id: string; status: string }>) =>
+        async (req: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+          const job = await fn(db, actorOf(req), req.params.id, req.body);
+          return reply.status(202).send({ project: await buildProjectView(db, me(req).id, req.params.id), job: { id: job.id, status: job.status } });
+        };
+      api.post<{ Params: { id: string } }>("/projects/:id/image-prompt", mutation(editImagePrompt));
+      api.post<{ Params: { id: string } }>("/projects/:id/render-images", jobRoute(approveRender));
+      api.post<{ Params: { id: string } }>("/projects/:id/rerender-stale", jobRoute((d, a, id) => rerenderStale(d, a, id)));
+      api.post<{ Params: { id: string } }>("/projects/:id/check-image", jobRoute(recheckImage));
+      api.post<{ Params: { id: string } }>("/projects/:id/regenerate-image", jobRoute(regenerateImage));
+      api.get<{ Params: { id: string } }>("/projects/:id/images", async (req) => imageDetails(db, me(req).id, req.params.id));
+      api.get<{ Params: { id: string; imageId: string } }>("/projects/:id/media/:imageId", async (req, reply) => {
+        const file = await readImageFile(db, deps.blobs, me(req).id, req.params.id, req.params.imageId);
+        return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(Buffer.from(file.bytes));
+      });
       api.post<{ Params: { id: string } }>("/projects/:id/suggest-candidate", async (req) => suggestCandidate(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
       api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {
         const job = await resumeJob(db, actorOf(req), req.params.id, req.params.jobId);

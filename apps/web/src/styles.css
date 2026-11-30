@@ -1294,3 +1294,134 @@ label.btn {
     border-bottom: 1px solid var(--rule-soft);
   }
 }
+
+/* ───── 이미지 단계(6단계) ───── */
+.gate-banner {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin: 12px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--proof);
+  border-left-width: 4px;
+  background: var(--proof-soft);
+  border-radius: var(--radius);
+}
+.image-slots {
+  display: grid;
+  gap: 14px;
+}
+.prompt-editor {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--rule);
+}
+.slot-name {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.prompt-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.prompt-row select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.image-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.thumb {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  overflow: hidden;
+  cursor: zoom-in;
+  width: 100%;
+}
+.thumb img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.thumb-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  color: var(--ink-3);
+  font-size: var(--fs-sm);
+  cursor: default;
+}
+.image-meta {
+  font-size: var(--fs-sm);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.ai-status {
+  font-weight: 650;
+}
+.ai-pass {
+  color: var(--ok);
+}
+.ai-fail,
+.ai-error {
+  color: var(--error);
+}
+.ai-uncertain {
+  color: var(--caution);
+}
+.small {
+  font-size: var(--fs-sm);
+}
+.small summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.prompt-text {
+  white-space: pre-wrap;
+  background: var(--paper);
+  padding: 8px;
+  border-radius: var(--radius);
+  margin: 6px 0;
+}
+.image-actions {
+  display: flex;
+  gap: 12px;
+}
+.regen-box {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: var(--paper);
+  border-radius: var(--radius);
+}
+.regen-box select {
+  width: auto;
+}
+.lightbox {
+  border: 0;
+  padding: 12px;
+  max-width: min(1100px, calc(100vw - 32px));
+  background: var(--sheet);
+  border-radius: 6px;
+}
+.lightbox::backdrop {
+  background: rgba(24, 32, 44, 0.7);
+}
+.lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: 80vh;
+  margin-bottom: 10px;
+}

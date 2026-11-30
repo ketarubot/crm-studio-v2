@@ -8,6 +8,8 @@ export type ModelTask = "text" | "vision" | "score" | "translate" | "translate_v
 export interface ProviderConfig {
   openai: { apiKey: string; baseUrl: string } | null;
   models: Partial<Record<ModelTask, string>>;
+  /** 이미지 생성(Gemini). Vertex 경로는 아직 없음 */
+  gemini: { apiKey: string; model: string } | null;
 }
 
 const MODEL_ENV: Record<ModelTask, string> = {
@@ -31,11 +33,14 @@ export function providerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pro
   }
   const apiKey = env.OPENAI_API_KEY?.trim();
   const baseUrl = (env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
-  return { openai: apiKey ? { apiKey, baseUrl } : null, models };
+  const gKey = env.GEMINI_API_KEY?.trim();
+  const gModel = env.GEMINI_IMAGE_MODEL?.trim();
+  if (gModel && !MODEL_NAME_RE.test(gModel)) throw new Error("GEMINI_IMAGE_MODEL 형식이 올바르지 않습니다.");
+  return { openai: apiKey ? { apiKey, baseUrl } : null, models, gemini: gKey && gModel ? { apiKey: gKey, model: gModel } : null };
 }
 
 /** 화면에 보낼 설정 여부(값은 보내지 않음) */
 export function providerStatus(cfg: ProviderConfig) {
   const has = (t: ModelTask) => !!cfg.openai && !!cfg.models[t];
-  return { text: has("text"), vision: has("vision"), image: false };
+  return { text: has("text"), vision: has("vision"), image: !!cfg.gemini };
 }

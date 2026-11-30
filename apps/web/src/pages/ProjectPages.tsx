@@ -70,12 +70,12 @@ export function ProjectStepPage() {
     <div className="project-layout">
       <StageRail projectId={p.id} steps={steps} current={current.key} />
       <main className="project-main" aria-labelledby="step-title">
-        {step !== "order" && step !== "copy" && <JobBanner p={p} />}
+        {step !== "order" && step !== "copy" && step !== "image" && <JobBanner p={p} />}
         {step === "setup" && <SetupStep p={p} />}
         {step === "pods" && <PodsStep p={p} />}
-        {(step === "order" || step === "copy") && <GenerateStage key={step} p={p} stage={step} />}
+        {(step === "order" || step === "copy" || step === "image") && <GenerateStage key={step} p={p} stage={step} />}
         {step === "features" && <FeaturesStage p={p} />}
-        {!["setup", "pods", "features", "order", "copy"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {!["setup", "pods", "features", "order", "copy", "image"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
       </main>
     </div>
   );
@@ -260,7 +260,6 @@ function PodsStep({ p }: { p: ProjectView }) {
 // ───────────── 아직 만들지 않은 단계 ─────────────
 
 const LATER: Record<string, string> = {
-  image: "이미지 연출·생성·검사 화면은 6단계(이미지 파이프라인)에서 만듭니다.",
   assembly: "조립 화면은 7단계에서 만듭니다.",
   translation: "번역·검증 화면은 9단계에서 만듭니다.",
   final: "경고 확인과 최종 승인 화면은 8단계에서 만듭니다.",

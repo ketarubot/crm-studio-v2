@@ -238,7 +238,7 @@ export async function enqueueRender(db: Db, actor: Actor, projectId: string, opt
       kind: "render",
       stage: "image",
       inputFingerprint: gen.dependsOn,
-      payload: { generation_id: gen.id },
+      payload: { generation_id: gen.id, mode: opts.targets ? "targets" : "full" },
       targets: opts.targets ?? null,
       message: "이미지 생성을 기다리는 중입니다.",
     });

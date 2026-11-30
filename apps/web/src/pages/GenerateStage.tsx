@@ -9,12 +9,13 @@ import { StageGuide } from "../components/StageGuide";
 import { useToast } from "../components/Toasts";
 import { useDirty } from "../dirty";
 import { ACTIVE_JOB } from "../hooks";
+import { ImageCandidateContent, PromptGate, StaleBanner, galleryCount, useImageDetails } from "./ImageParts";
 import { local } from "../store";
 import type { ProjectView, RoundView, StageView, VariantView } from "../types";
 
-type TextStage = "order" | "copy";
-const LABEL: Record<TextStage, string> = { order: "순서", copy: "카피" };
-const NEXT: Record<TextStage, { key: string; label: string }> = { order: { key: "copy", label: "카피" }, copy: { key: "image", label: "이미지" } };
+type TextStage = "order" | "copy" | "image";
+const LABEL: Record<TextStage, string> = { order: "순서", copy: "카피", image: "이미지" };
+const NEXT: Record<TextStage, { key: string; label: string }> = { order: { key: "copy", label: "카피" }, copy: { key: "image", label: "이미지" }, image: { key: "assembly", label: "조립" } };
 const LETTER = ["1안", "2안", "3안"];
 
 interface FeedbackDraft {
@@ -68,6 +69,8 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
   const running = !!job && ACTIVE_JOB.includes(job.status);
   const elapsed = useElapsed(job?.started_at ?? job?.created_at, running);
   const est = p.estimate.stages.find((s) => s.stage === stage)!;
+  const details = useImageDetails(p);
+  const gallery = stage === "image" ? galleryCount(p) : null;
 
   // 작업이 끝나면 총 소요 시간을 붙인 알림(F-40)
   const prevStatus = useRef(job?.status);
@@ -151,6 +154,7 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
         <div className="notice notice-progress" role="status">
           <p>
             {job.message ?? "작업 중입니다."} <span className="num">{elapsed}초</span>
+            {gallery && job.kind !== "generate" && <span className="num"> · 생성 이미지 {gallery.done}/{gallery.total}장</span>}
           </p>
         </div>
       )}
@@ -197,6 +201,8 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
             {current && <RoundMeta r={current} />}
           </div>
           {current?.diversity && <DiversityLine d={current.diversity} />}
+          {stage === "image" && gen.status === "designed" && <PromptGate p={p} reviewer={reviewer} disabled={running} />}
+          {stage === "image" && gen.status === "completed" && <StaleBanner p={p} details={details.data} disabled={running} />}
           <Field help={FIELD_HELP.reviewer} required>
             {(f) => <input {...f} maxLength={80} value={reviewer} onChange={(e) => setReviewer(e.target.value)} className="input-narrow" />}
           </Field>
@@ -213,6 +219,8 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
                 onFb={(d) => setFb((all) => ({ ...all, [v.id]: d }))}
                 disabled={running || gen.status !== "completed"}
                 rememberReviewer={() => local.setReviewer(reviewer.trim())}
+                details={details.data}
+                busy={running}
               />
             ))}
           </div>
@@ -343,6 +351,8 @@ function CandidateColumn({
   onFb,
   disabled,
   rememberReviewer,
+  details,
+  busy,
 }: {
   p: ProjectView;
   stage: TextStage;
@@ -353,6 +363,8 @@ function CandidateColumn({
   onFb: (d: FeedbackDraft) => void;
   disabled: boolean;
   rememberReviewer: () => void;
+  details?: Parameters<typeof ImageCandidateContent>[0]["details"];
+  busy?: boolean;
 }) {
   const selected = st.selection?.variant_id === v.id;
   const [editing, setEditing] = useState(false);
@@ -381,18 +393,25 @@ function CandidateColumn({
         <h3 id={`${v.id}-t`}>{v.title}</h3>
         <p className="muted">전략: {v.strategy}</p>
       </header>
-      {stage === "order" ? <OrderContent p={p} order={v.payload.order as string[]} /> : <CopyContent p={p} payload={v.payload} />}
+      {stage === "order" ? (
+        <OrderContent p={p} order={v.payload.order as string[]} />
+      ) : stage === "copy" ? (
+        <CopyContent p={p} payload={v.payload} />
+      ) : (
+        <ImageCandidateContent p={p} v={v} details={details} busy={!!busy} />
+      )}
       <p className="candidate-reason">
         <span className="muted">제안 이유</span> {v.reason}
       </p>
 
-      {editing ? (
-        <CandidateEditor p={p} stage={stage} v={v} selected={selected} onDone={() => setEditing(false)} />
-      ) : (
-        <button type="button" className="btn-text" disabled={disabled} onClick={() => setEditing(true)}>
-          이 후보 고치기
-        </button>
-      )}
+      {stage !== "image" &&
+        (editing ? (
+          <CandidateEditor p={p} stage={stage} v={v} selected={selected} onDone={() => setEditing(false)} />
+        ) : (
+          <button type="button" className="btn-text" disabled={disabled} onClick={() => setEditing(true)}>
+            이 후보 고치기
+          </button>
+        ))}
 
       <fieldset className="feedback" disabled={disabled}>
         <legend>피드백</legend>
@@ -445,7 +464,7 @@ function CandidateColumn({
 
 // ───────── 단계 안 편집(F-17) ─────────
 
-function CandidateEditor({ p, stage, v, selected, onDone }: { p: ProjectView; stage: TextStage; v: VariantView; selected: boolean; onDone: () => void }) {
+function CandidateEditor({ p, stage, v, selected, onDone }: { p: ProjectView; stage: "order" | "copy"; v: VariantView; selected: boolean; onDone: () => void }) {
   const [order, setOrder] = useState<string[]>(() => (v.payload.order as string[]) ?? []);
   const [subject, setSubject] = useState(String(v.payload.subject ?? ""));
   const [slots, setSlots] = useState<Record<string, string>>(() => ({ ...((v.payload.slots ?? {}) as Record<string, string>) }));

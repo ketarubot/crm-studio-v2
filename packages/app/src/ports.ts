@@ -86,11 +86,16 @@ export interface ImageRenderInput {
   slotKey: string;
   aspectRatio: string;
   prompt: string;
+  /** 레퍼런스 이미지(첨부 순서 = 프롬프트의 참고 이미지 번호) */
+  references?: { mime: string; data: Uint8Array }[];
 }
 
 /** 이미지 렌더러(6단계에서 실제 이미지 제공자 어댑터로 구현) */
 export interface ImageRenderer {
-  render(input: ImageRenderInput): Promise<{ bytes: Uint8Array; mime: string; width: number; height: number; call: AiCallRecord }>;
+  /** 성공하면 이미지와, 재시도 중 실패한 호출을 포함한 모든 호출 기록. 실패하면 ProviderError(calls 포함) */
+  render(input: ImageRenderInput): Promise<{ bytes: Uint8Array; mime: string; width: number; height: number; calls: AiCallRecord[] }>;
+  /** 레퍼런스 이미지를 받을 수 있는지(F-21) */
+  readonly acceptsReferences: boolean;
 }
 
 /** 해시 주소 파일 저장소 */
@@ -106,6 +111,7 @@ export const unconfiguredGenerator: CandidateGenerator = {
   },
 };
 export const unconfiguredRenderer: ImageRenderer = {
+  acceptsReferences: true,
   async render() {
     throw new ProviderError("not_configured", "AI 제공자가 설정되지 않았습니다.");
   },

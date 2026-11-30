@@ -1,7 +1,9 @@
 import pg from "pg";
 import { createDb } from "@crm/db";
 import {
+  GeminiImageRenderer,
   LocalBlobStore,
+  resolveDataDir,
   LoopCandidateGenerator,
   OpenAiTextModel,
   drainJobs,
@@ -26,8 +28,10 @@ const deps = {
   db: handle.db,
   // 제공자가 없으면 몰래 대체하지 않고 실패를 그대로 알립니다(원칙 5). 이미지 제공자는 6단계에서 연결합니다.
   generator: textModel ? new LoopCandidateGenerator(textModel) : unconfiguredGenerator,
-  renderer: unconfiguredRenderer,
-  blobs: new LocalBlobStore(process.env.BLOB_DIR ?? ".data/blobs"),
+  renderer: providers.gemini ? new GeminiImageRenderer(providers.gemini) : unconfiguredRenderer,
+  // 이미지 AI 검사는 비전 모델(OpenAI). 없으면 검사 결과가 error로 남아 최종 승인 전 확인 대상이 됩니다.
+  checker: providers.openai && providers.models.vision ? new OpenAiTextModel({ ...providers.openai, model: providers.models.vision }) : null,
+  blobs: new LocalBlobStore(resolveDataDir(process.env.BLOB_DIR ?? ".data/blobs")),
 };
 const opts = { workerId, leaseMs, logError: (err: unknown) => console.error("[worker]", (err as Error)?.name ?? "Error") };
 

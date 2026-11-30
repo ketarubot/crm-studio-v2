@@ -46,3 +46,15 @@ describe("품질 경고(F-20, AI 없음, 업로드는 막지 않음)", () => {
     expect((await normalizeUpload(white)).warnings).not.toContain("dark");
   });
 });
+
+import { resolveDataDir } from "../src/index.js";
+import { join } from "node:path";
+
+describe("데이터 폴더 경로", () => {
+  it("상대 경로는 실행 위치가 아니라 워크스페이스 루트 기준(서버·워커가 같은 저장소를 봄)", () => {
+    const root = join(__dirname, "..", "..", "..");
+    expect(resolveDataDir(".data/blobs", join(root, "apps", "server"))).toBe(join(root, ".data/blobs"));
+    expect(resolveDataDir(".data/blobs", join(root, "apps", "worker"))).toBe(join(root, ".data/blobs"));
+    expect(resolveDataDir("/abs/blobs")).toBe("/abs/blobs");
+  });
+});

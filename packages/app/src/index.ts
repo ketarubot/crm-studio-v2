@@ -20,3 +20,5 @@ export { LoopCandidateGenerator } from "./providers/loop-generator.js";
 export * from "./images.js";
 export * from "./references.js";
 export * from "./product-features.js";
+export * from "./image-stage.js";
+export { GeminiImageRenderer, nearestAspect } from "./providers/gemini.js";

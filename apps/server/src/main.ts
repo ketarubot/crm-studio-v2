@@ -1,5 +1,5 @@
 import { createDb } from "@crm/db";
-import { LocalBlobStore, OpenAiTextModel, providerConfigFromEnv, providerStatus } from "@crm/app";
+import { LocalBlobStore, OpenAiTextModel, resolveDataDir, providerConfigFromEnv, providerStatus } from "@crm/app";
 import { buildApp } from "./app.js";
 import { configFromEnv } from "./config.js";
 
@@ -18,7 +18,7 @@ const app = buildApp({
   db: handle.db,
   textModel,
   visionModel,
-  blobs: new LocalBlobStore(process.env.BLOB_DIR ?? ".data/blobs"),
+  blobs: new LocalBlobStore(resolveDataDir(process.env.BLOB_DIR ?? ".data/blobs")),
   providers: providerStatus(providers),
   config: configFromEnv(),
   logError: (err) => console.error("[server]", (err as Error)?.name ?? "Error"),

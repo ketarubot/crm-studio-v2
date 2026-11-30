@@ -131,7 +131,8 @@ describe("이미지 1장 단위 체크포인트(4.6, F-24, F-29)", () => {
     const doneSoFar = stageOf(v, "image").generation!.variants.flatMap((x) => x.images).filter((i) => i.status === "done");
     expect(doneSoFar).toHaveLength(2);
     const steps = await db.select().from(schema.jobSteps).where(eq(schema.jobSteps.jobId, v.job!.id));
-    expect(steps).toHaveLength(2);
+    expect(steps.filter((s) => s.stepKey.startsWith("render:"))).toHaveLength(2);
+    expect(steps.filter((s) => s.stepKey.startsWith("check:"))).toHaveLength(2); // 1장마다 렌더·검사 체크포인트
     // 실패한 렌더 호출도 기록
     const failedCalls = await db
       .select()

@@ -1,6 +1,7 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { sha256Hex } from "@crm/domain";
 import type { BlobStore } from "./ports.js";
 
@@ -36,5 +37,20 @@ export class LocalBlobStore implements BlobStore {
   async get(storageKey: string): Promise<Uint8Array> {
     if (!/^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{64}$/.test(storageKey)) throw new Error("잘못된 저장 키입니다.");
     return readFile(join(this.root, storageKey));
+  }
+}
+
+/**
+ * 상대 경로 데이터 폴더(BLOB_DIR 등)는 실행 위치가 아니라 워크스페이스 루트(pnpm-workspace.yaml)를 기준으로 풉니다.
+ * 서버와 워커가 서로 다른 패키지 폴더에서 실행돼도 같은 파일 저장소를 보게 하기 위해서입니다.
+ */
+export function resolveDataDir(dir: string, from = process.cwd()): string {
+  if (isAbsolute(dir)) return dir;
+  let cur = resolve(from);
+  for (;;) {
+    if (existsSync(join(cur, "pnpm-workspace.yaml"))) return join(cur, dir);
+    const up = dirname(cur);
+    if (up === cur) return resolve(from, dir);
+    cur = up;
   }
 }
