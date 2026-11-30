@@ -6,6 +6,7 @@ export function Confirm({
   title,
   children,
   confirmLabel,
+  cancelLabel = "취소",
   onConfirm,
   onCancel,
 }: {
@@ -13,6 +14,7 @@ export function Confirm({
   title: string;
   children: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -29,7 +31,7 @@ export function Confirm({
       <div className="dialog-body">{children}</div>
       <div className="dialog-actions">
         <button type="button" className="btn" onClick={onCancel}>
-          취소
+          {cancelLabel}
         </button>
         <button type="button" className="btn btn-primary" onClick={onConfirm} autoFocus>
           {confirmLabel}

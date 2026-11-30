@@ -65,7 +65,7 @@ function slotLabel(p: ProjectView, key: string) {
 }
 
 /** 프롬프트 검수 배너(F-23): 승인하면 이미지 N장과 AI 검사 N회를 요청합니다. */
-export function PromptGate({ p, reviewer, disabled }: { p: ProjectView; reviewer: string; disabled: boolean }) {
+export function PromptGate({ p, reviewer, checkReviewer, disabled }: { p: ProjectView; reviewer: string; checkReviewer: () => boolean; disabled: boolean }) {
   const post = usePost(p);
   const toast = useToast();
   const gen = p.stages.find((s) => s.stage === "image")!.generation!;
@@ -89,7 +89,7 @@ export function PromptGate({ p, reviewer, disabled }: { p: ProjectView; reviewer
         className="btn btn-primary"
         disabled={disabled || post.isPending || p.image_gate.length > 0}
         onClick={() => {
-          if (!reviewer.trim()) return toast.error("검수자 이름을 입력하세요.");
+          if (!checkReviewer()) return;
           post.mutate({ path: "/render-images", body: { reviewer: reviewer.trim(), expected_revision: p.revision } });
         }}
       >

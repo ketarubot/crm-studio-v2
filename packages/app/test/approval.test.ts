@@ -17,6 +17,7 @@ import {
   exportZip,
   finalizeProject,
   listHistory,
+  listProjects,
   requestGenerate,
   selectCandidate,
   updateSettings,
@@ -126,6 +127,25 @@ describe("최종 승인 1회와 내보내기(F-34, F-35)", () => {
     expect(html).not.toContain("/api/");
     expect(strFromU8(files["README.txt"]!)).toContain("수신 거부");
     expect((await listHistory(db, t.user.id, t.project.id)).some((e) => e.event === "finalize")).toBe(true);
+  });
+
+  it("단계 요약(post_stages)과 목록 상태: 조립 편집 중 → 승인 완료 → 조립을 고치면 다시 편집 중", async () => {
+    const t = await ready();
+    const listed = async () => (await listProjects(db, t.user.id)).find((x) => x.id === t.project.id)!;
+    expect((await t.view()).post_stages).toMatchObject({ assembly: { exists: true, policy_issues: 0 }, translations: [], final: { approved: false } });
+    expect(await listed()).toMatchObject({ stage: "assembly", status: "editing" });
+    await t.finalize();
+    expect((await t.view()).post_stages.final.approved).toBe(true);
+    expect(await listed()).toMatchObject({ stage: "final", status: "approved" });
+    await editAssembly(db, t.deps.blobs, t.actor, t.project.id, { ops: [{ op: "layout", pod_id: "pod_legal", layout: "image_top" }] });
+    expect((await t.view()).post_stages.final.approved).toBe(false);
+    expect(await listed()).toMatchObject({ stage: "assembly", status: "editing" });
+  });
+
+  it("최종 승인 경고의 슬롯 이름에 내부 키($subject)를 보이지 않음", async () => {
+    const t = await ready();
+    const a = await t.approval();
+    for (const text of [...a.warnings.map((w) => w.label), ...a.blockers]) expect(text).not.toContain("$");
   });
 
   it("승인 뒤 조립을 고치면 승인이 취소되고(사유 기록) ZIP은 거부", async () => {

@@ -7,6 +7,7 @@ import "./styles.css";
 import { api, ApiError, BASE } from "./api";
 import { AppFooter, AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toasts";
+import { UnsavedGuard } from "./components/UnsavedGuard";
 import { DirtyProvider } from "./dirty";
 import { LoginPage } from "./pages/Login";
 import { NewProjectPage } from "./pages/NewProject";
@@ -46,6 +47,7 @@ function AuthedLayout() {
         <Outlet />
       </div>
       <AppFooter />
+      <UnsavedGuard />
     </div>
   );
 }

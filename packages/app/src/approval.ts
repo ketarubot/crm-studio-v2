@@ -63,6 +63,9 @@ export async function approvalState(db: DbOrTx, blobs: BlobStore, project: Proje
   const blockers: string[] = [];
   const podLabel = (id: string) => state.pods.find((p) => p.id === id)?.label ?? id;
   const slotLabel = (key: string) => {
+    // 내부 키($subject, {pod}/$alt)는 화면에 그대로 보이지 않게 사람이 읽는 이름으로 바꿉니다.
+    if (key === "$subject") return "메일 제목";
+    if (key.endsWith("/$alt")) return `${podLabel(key.slice(0, -"/$alt".length))} 대체 텍스트`;
     const s = state.slots.find((x) => x.slot_key === key);
     return s ? `${podLabel(s.pod_id)}${s.item_index ? ` 카드 ${s.item_index + 1}` : ""}` : key;
   };
@@ -138,7 +141,7 @@ export async function approvalState(db: DbOrTx, blobs: BlobStore, project: Proje
 
   // 막는 항목: 카피 정책 위반(R-10), 이미지 파일 해시 불일치, 자유 배치 alt·렌더링
   for (const s of slots.filter((x) => x.kind === "copy" && ((x.policyIssues as string[] | null)?.length ?? 0) > 0)) {
-    blockers.push(`${s.slotKey === "$subject" ? "메일 제목" : slotLabel(s.slotKey)}: 카피 정책 위반 - ${(s.policyIssues as string[])[0]}`);
+    blockers.push(`${slotLabel(s.slotKey)}: 카피 정책 위반 - ${(s.policyIssues as string[])[0]}`);
   }
   for (const img of imgs) {
     if (!img.blobSha256) continue;

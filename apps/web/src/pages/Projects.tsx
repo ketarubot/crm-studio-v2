@@ -4,7 +4,7 @@ import { PERSONA_PRESETS } from "@crm/domain";
 import { api } from "../api";
 import type { ProjectListItem } from "../types";
 
-const STAGE_LABEL: Record<string, string> = { setup: "설정", order: "순서", copy: "카피", image: "이미지", assembly: "조립" };
+const STAGE_LABEL: Record<string, string> = { setup: "설정", order: "순서", copy: "카피", image: "이미지", assembly: "조립", final: "최종 승인" };
 const STATUS_LABEL: Record<string, string> = {
   ready: "생성 전",
   generating: "생성 중",
@@ -17,6 +17,8 @@ const STATUS_LABEL: Record<string, string> = {
   expired: "다시 생성 필요",
   locked: "앞 단계 선택 필요",
   idle: "생성 전",
+  editing: "편집 중",
+  approved: "승인 완료",
 };
 const personaLabel = (k: string | null) => PERSONA_PRESETS.find((p) => p.key === k)?.label ?? (k === "custom" ? "직접 작성" : "-");
 const fmt = (iso: string) => new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));

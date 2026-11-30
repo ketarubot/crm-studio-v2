@@ -1,15 +1,25 @@
+import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 import { local } from "../store";
 import { useDirty } from "../dirty";
 import { useToast } from "./Toasts";
+import { Confirm } from "./Confirm";
 
 export function AppHeader({ nickname, projectRunning }: { nickname: string; projectRunning?: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const toast = useToast();
-  const { dirty } = useDirty();
+  const { dirty, isDirty, setDirty } = useDirty();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const logout = async () => {
+    setDirty(false);
+    await api.post("/auth/logout").catch(() => undefined);
+    local.clearOnLogout();
+    qc.clear();
+    void navigate({ to: "/login" });
+  };
   return (
     <header className="app-header">
       <Link to="/projects" className="brand">
@@ -35,16 +45,24 @@ export function AppHeader({ nickname, projectRunning }: { nickname: string; proj
         <button
           type="button"
           className="btn-text"
-          onClick={async () => {
-            await api.post("/auth/logout").catch(() => undefined);
-            local.clearOnLogout();
-            qc.clear();
-            void navigate({ to: "/login" });
-          }}
+          onClick={() => (isDirty() ? setConfirmLogout(true) : void logout())}
         >
           로그아웃
         </button>
       </nav>
+      <Confirm
+        open={confirmLogout}
+        title="저장하지 않은 변경이 있습니다"
+        confirmLabel="저장하지 않고 로그아웃"
+        cancelLabel="계속 편집"
+        onCancel={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void logout();
+        }}
+      >
+        <p>로그아웃하면 저장하지 않은 입력이 사라집니다.</p>
+      </Confirm>
     </header>
   );
 }

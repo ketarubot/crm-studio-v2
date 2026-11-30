@@ -101,6 +101,11 @@ export interface ProjectView {
   estimate: CallEstimate;
   sources: { kind: string; url: string | null; at: string }[];
   stages: StageView[];
+  post_stages: {
+    assembly: { exists: boolean; policy_issues: number };
+    translations: { locale: string; translated: boolean; confirmed: boolean; stale: boolean; unresolved: number }[];
+    final: { approved: boolean };
+  };
   rounds: { id: string; stage: string; round: number; archived_at: string }[];
   job: {
     id: string;

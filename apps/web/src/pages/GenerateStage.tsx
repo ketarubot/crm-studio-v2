@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { COPY_ROLES, FIELD_HELP, checkCopy, isGeneratedCopySlot, textLength, type FlatSlot } from "@crm/domain";
 import { api, ApiError } from "../api";
 import { Confirm } from "../components/Confirm";
-import { Field } from "../components/Field";
+import { Field, useRequired } from "../components/Field";
 import { StageGuide } from "../components/StageGuide";
 import { useToast } from "../components/Toasts";
 import { useDirty } from "../dirty";
@@ -89,6 +89,8 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
   // 후보별 피드백 초안(다시 렌더링해도 유지, F-42)
   const [fb, setFb] = useState<Record<string, FeedbackDraft>>({});
   const [reviewer, setReviewer] = useState(local.reviewer());
+  const reviewerReq = useRequired("검수자 이름을 입력하세요.");
+  const checkReviewer = () => reviewerReq.check(reviewer);
   const [regenNote, setRegenNote] = useState("");
   const [confirmRegen, setConfirmRegen] = useState(false);
   const { setDirty } = useDirty();
@@ -101,10 +103,7 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
 
   const saveFeedback = async (): Promise<boolean> => {
     if (!changedFb.length) return true;
-    if (!reviewer.trim()) {
-      toast.error("피드백을 저장하려면 검수자 이름을 입력하세요.");
-      return false;
-    }
+    if (!checkReviewer()) return false;
     const missing = changedFb.find(([, d]) => !d.verdict);
     if (missing) {
       toast.error("피드백을 남긴 후보는 판정(방향 유지·수정 요청·반려)을 골라야 합니다.");
@@ -204,10 +203,22 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
             {current && <RoundMeta r={current} />}
           </div>
           {current?.diversity && <DiversityLine d={current.diversity} />}
-          {stage === "image" && gen.status === "designed" && <PromptGate p={p} reviewer={reviewer} disabled={running} />}
+          {stage === "image" && gen.status === "designed" && <PromptGate p={p} reviewer={reviewer} checkReviewer={checkReviewer} disabled={running} />}
           {stage === "image" && gen.status === "completed" && <StaleBanner p={p} details={details.data} disabled={running} />}
-          <Field help={FIELD_HELP.reviewer} required>
-            {(f) => <input {...f} maxLength={80} value={reviewer} onChange={(e) => setReviewer(e.target.value)} className="input-narrow" />}
+          <Field help={FIELD_HELP.reviewer} required error={reviewerReq.error}>
+            {(f) => (
+              <input
+                {...f}
+                ref={reviewerReq.ref}
+                maxLength={80}
+                value={reviewer}
+                onChange={(e) => {
+                  reviewerReq.clear();
+                  setReviewer(e.target.value);
+                }}
+                className="input-narrow"
+              />
+            )}
           </Field>
           <div className="candidates">
             {gen.variants.map((v) => (
@@ -222,6 +233,7 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
                 onFb={(d) => setFb((all) => ({ ...all, [v.id]: d }))}
                 disabled={running || gen.status !== "completed"}
                 rememberReviewer={() => local.setReviewer(reviewer.trim())}
+                checkReviewer={checkReviewer}
                 details={details.data}
                 busy={running}
                 score={scores.data?.scores.find((x) => x.variant_id === v.id)}
@@ -281,9 +293,11 @@ function DiversityLine({ d }: { d: NonNullable<RoundView["diversity"]> }) {
   return (
     <details className="diversity">
       <summary>
-        다양성 {d.passed ? "통과" : "기준 초과"}: 최대 유사도 {d.max_similarity.toFixed(2)} (기준 {d.threshold.toFixed(2)} 이하)
+        {d.passed ? "후보끼리 충분히 다릅니다" : "서로 비슷한 후보가 있습니다"}
       </summary>
-      <p className="muted">지표: {d.metric}. 값이 낮을수록 서로 다릅니다.</p>
+      <p className="muted">
+        가장 비슷한 두 후보의 유사도 {d.max_similarity.toFixed(2)} (기준 {d.threshold.toFixed(2)} 이하, 값이 낮을수록 서로 다름). 지표: {d.metric}.
+      </p>
       {d.note && <p className="muted">{d.note}</p>}
       <ul className="plain-list">
         {d.pairs.map((x) => (
@@ -357,6 +371,7 @@ function CandidateColumn({
   onFb,
   disabled,
   rememberReviewer,
+  checkReviewer,
   details,
   busy,
   score,
@@ -372,6 +387,7 @@ function CandidateColumn({
   onFb: (d: FeedbackDraft) => void;
   disabled: boolean;
   rememberReviewer: () => void;
+  checkReviewer: () => boolean;
   details?: Parameters<typeof ImageCandidateContent>[0]["details"];
   busy?: boolean;
   score?: ScoreV;
@@ -381,14 +397,15 @@ function CandidateColumn({
   const selected = st.selection?.variant_id === v.id;
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
+  const noteReq = useRequired("선택 이유를 입력하세요.");
   const [confirmSelect, setConfirmSelect] = useState(false);
   const post = useProjectPost(p);
-  const toast = useToast();
   const laterResults = p.stages.some((s) => s.stage !== stage && s.generation && p.stages.findIndex((x) => x.stage === s.stage) > p.stages.findIndex((x) => x.stage === stage) && !s.selection?.auto);
 
+  // 확인 대화상자를 띄우기 전에 필수 입력부터 칸에서 확인합니다.
+  const canSelect = () => checkReviewer() && noteReq.check(note);
   const select = async () => {
-    if (!reviewer.trim()) return toast.error("검수자 이름을 입력하세요.");
-    if (!note.trim()) return toast.error("선택 이유를 입력하세요.");
+    if (!canSelect()) return;
     rememberReviewer();
     await post.mutateAsync({ path: "/select", body: { stage, variant_id: v.id, reviewer: reviewer.trim(), note: note.trim(), expected_revision: p.revision } }).catch(() => undefined);
     setNote("");
@@ -442,7 +459,8 @@ function CandidateColumn({
             </label>
           ))}
         </div>
-        {(["keep", "change", "avoid"] as const).map((k) => (
+        {!(fb.verdict || fb.keep || fb.change || fb.avoid) && <p className="field-help">판정을 고르면 유지할 점·바꿀 점·피할 점을 적을 수 있습니다.</p>}
+        {(fb.verdict || fb.keep || fb.change || fb.avoid) && (["keep", "change", "avoid"] as const).map((k) => (
           <Field key={k} help={{ label: { keep: "유지할 점", change: "바꿀 점", avoid: "피할 점" }[k], help: "선택, 1000자 이하." }}>
             {(f) => <textarea {...f} rows={1} maxLength={1000} value={fb[k]} onChange={(e) => onFb({ ...fb, [k]: e.target.value })} />}
           </Field>
@@ -451,10 +469,22 @@ function CandidateColumn({
 
       {!selected && (
         <div className="select-box">
-          <Field help={{ label: "선택 이유", placeholder: "예: 혜택이 앞에 있어 바로 이해됨", help: "필수, 1000자 이하. 선택 기록에 남습니다." }} required>
-            {(f) => <input {...f} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} disabled={disabled} />}
+          <Field help={{ label: "선택 이유", placeholder: "예: 혜택이 앞에 있어 바로 이해됨", help: "필수, 1000자 이하. 선택 기록에 남습니다." }} required error={noteReq.error}>
+            {(f) => (
+              <input
+                {...f}
+                ref={noteReq.ref}
+                maxLength={1000}
+                value={note}
+                onChange={(e) => {
+                  noteReq.clear();
+                  setNote(e.target.value);
+                }}
+                disabled={disabled}
+              />
+            )}
           </Field>
-          <button type="button" className="btn btn-primary" disabled={disabled || post.isPending} onClick={() => (laterResults || st.selection ? setConfirmSelect(true) : void select())}>
+          <button type="button" className="btn btn-primary" disabled={disabled || post.isPending} onClick={() => canSelect() && (laterResults || st.selection ? setConfirmSelect(true) : void select())}>
             {LETTER[v.position]} 선택
           </button>
         </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { COPY_ROLES, FIELD_HELP } from "@crm/domain";
 import { api, ApiError } from "../api";
-import { Field } from "../components/Field";
+import { Field, useRequired } from "../components/Field";
 import { StageGuide } from "../components/StageGuide";
 import { useToast } from "../components/Toasts";
 import { ACTIVE_JOB } from "../hooks";
@@ -95,6 +95,7 @@ function LocalePanel({ p, loc, warnings, running }: { p: ProjectView; loc: Local
   const qc = useQueryClient();
   const toast = useToast();
   const [reviewer, setReviewer] = useState(local.reviewer());
+  const reviewerReq = useRequired("검수자 이름을 입력하세요.");
   const [picked, setPicked] = useState<string[]>([]);
   const refresh = (proj?: ProjectView) => {
     if (proj) qc.setQueryData(["project", p.id], proj);
@@ -157,14 +158,26 @@ function LocalePanel({ p, loc, warnings, running }: { p: ProjectView; loc: Local
             </button>
           </div>
           <div className="confirm-box">
-            <Field help={FIELD_HELP.reviewer} required>
-              {(f) => <input {...f} maxLength={80} value={reviewer} onChange={(e) => setReviewer(e.target.value)} />}
+            <Field help={FIELD_HELP.reviewer} required error={reviewerReq.error}>
+              {(f) => (
+                <input
+                  {...f}
+                  ref={reviewerReq.ref}
+                  maxLength={80}
+                  value={reviewer}
+                  onChange={(e) => {
+                    reviewerReq.clear();
+                    setReviewer(e.target.value);
+                  }}
+                />
+              )}
             </Field>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={loc.stale || !reviewer.trim() || post.isPending}
+              disabled={loc.stale || post.isPending}
               onClick={() => {
+                if (!reviewerReq.check(reviewer)) return;
                 local.setReviewer(reviewer.trim());
                 post.mutate({ path: `${base}/confirm`, body: { reviewer: reviewer.trim() } }, { onSuccess: () => toast.info(`${loc.locale} 번역을 확인했습니다.`) });
               }}

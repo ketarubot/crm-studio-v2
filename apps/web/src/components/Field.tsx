@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import type { FieldHelp } from "@crm/domain";
 
 /**
@@ -40,4 +40,27 @@ export function Field({
       </p>
     </div>
   );
+}
+
+/**
+ * 필수 입력 검사: 비어 있으면 그 칸에 오류를 표시하고 포커스를 옮깁니다(알림 대신 칸 옆에서 알려 줌).
+ * <Field error={r.error}>{(f) => <input {...f} ref={r.ref} onChange={(e) => (r.clear(), ...)} />}</Field>
+ */
+export function useRequired<T extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement>(message: string) {
+  const ref = useRef<T>(null);
+  const [error, setError] = useState<string | null>(null);
+  return {
+    ref,
+    error,
+    clear: () => setError(null),
+    check: (value: string): boolean => {
+      if (value.trim()) {
+        setError(null);
+        return true;
+      }
+      setError(message);
+      ref.current?.focus();
+      return false;
+    },
+  };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { INPUT_MODE_NOTE, type PodTemplate } from "@crm/domain";
@@ -8,6 +8,7 @@ import { PodEditor } from "../components/PodEditor";
 import { emptyPod } from "../pod-utils";
 import { useToast } from "../components/Toasts";
 import { useDirty } from "../dirty";
+import { Confirm } from "../components/Confirm";
 import { local } from "../store";
 import type { ProjectView } from "../types";
 
@@ -96,10 +97,14 @@ function ManualForm({ onCreated, onBack }: { onCreated: (p: ProjectView) => Prom
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { setDirty } = useDirty();
+  // 처음 값에서 바뀐 것이 있을 때만 저장하지 않은 변경으로 봅니다(이탈 경고).
+  const initial = useRef(JSON.stringify({ brief, locales, products, pods }));
+  const touched = JSON.stringify({ brief, locales, products, pods }) !== initial.current;
+  const [confirmBack, setConfirmBack] = useState(false);
   useEffect(() => {
-    setDirty(true);
+    setDirty(touched);
     return () => setDirty(false);
-  }, [setDirty]);
+  }, [touched, setDirty]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,7 +125,7 @@ function ManualForm({ onCreated, onBack }: { onCreated: (p: ProjectView) => Prom
     <main className="page-single" aria-labelledby="manual-title">
       <div className="page-head">
         <h1 id="manual-title">직접 입력</h1>
-        <button type="button" className="btn-text" onClick={onBack}>
+        <button type="button" className="btn-text" onClick={() => (touched ? setConfirmBack(true) : onBack())}>
           입력 방식 다시 고르기
         </button>
       </div>
@@ -154,6 +159,20 @@ function ManualForm({ onCreated, onBack }: { onCreated: (p: ProjectView) => Prom
           </button>
         </div>
       </form>
+      <Confirm
+        open={confirmBack}
+        title="입력한 내용을 버릴까요?"
+        confirmLabel="버리고 다시 고르기"
+        cancelLabel="계속 입력"
+        onCancel={() => setConfirmBack(false)}
+        onConfirm={() => {
+          setConfirmBack(false);
+          setDirty(false);
+          onBack();
+        }}
+      >
+        <p>입력 방식을 다시 고르면 지금까지 입력한 브리프·제품·POD 구조가 사라집니다.</p>
+      </Confirm>
     </main>
   );
 }

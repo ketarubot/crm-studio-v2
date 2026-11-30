@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { schema, type Db, type DbOrTx, type Tx } from "@crm/db";
 import {
@@ -23,6 +23,7 @@ import { appendAudit } from "./audit.js";
 import { badRequest } from "./errors.js";
 import { loadOwnedProject, type ProjectRow } from "./project-tx.js";
 import { imageGateProblems, loadProjectState, toEngineSnapshot, type ProjectState } from "./snapshot.js";
+import { translationStates } from "./translation-status.js";
 
 export const BriefSchema = z
   .object({
@@ -234,14 +235,23 @@ export async function listProjects(db: Db, ownerId: string) {
   const prods = ids.length
     ? await db.select({ projectId: schema.products.projectId, name: schema.products.name }).from(schema.products).where(inArray(schema.products.projectId, ids))
     : [];
+  // 생성 단계를 모두 고른 프로젝트는 조립 편집 중이거나 최종 승인됨(현재 승인 행이 있으면)
+  const approved = ids.length
+    ? new Set(
+        (await db.select({ projectId: schema.finalApprovals.projectId }).from(schema.finalApprovals).where(and(inArray(schema.finalApprovals.projectId, ids), isNull(schema.finalApprovals.invalidatedAt)))).map(
+          (a) => a.projectId,
+        ),
+      )
+    : new Set<string>();
+  const afterGeneration = (r: (typeof rows)[number]) => r.listStage === "assembly" && ["idle", "ready"].includes(r.listStatus ?? "");
   return rows.map((r) => ({
     id: r.id,
     product_names: prods.filter((p) => p.projectId === r.id).map((p) => p.name),
     persona: (r.brief as { persona?: string }).persona ?? null,
     created_at: r.createdAt,
     updated_at: r.updatedAt,
-    stage: r.listStage,
-    status: r.listStatus,
+    stage: afterGeneration(r) && approved.has(r.id) ? "final" : r.listStage,
+    status: afterGeneration(r) ? (approved.has(r.id) ? "approved" : "editing") : r.listStatus,
   }));
 }
 
@@ -273,6 +283,8 @@ export async function buildProjectView(db: DbOrTx, ownerId: string, projectId: s
     .from(schema.generations)
     .where(and(eq(schema.generations.projectId, project.id)))
     .orderBy(schema.generations.stage, schema.generations.round);
+
+  const post = await postStageSummary(db, project);
 
   return {
     id: project.id,
@@ -351,6 +363,7 @@ export async function buildProjectView(db: DbOrTx, ownerId: string, projectId: s
           : null,
       };
     }),
+    post_stages: post,
     rounds: rounds.filter((r) => r.archived_at).map((r) => ({ id: r.id, stage: r.stage, round: r.round, archived_at: r.archived_at })),
     feedback_count: feedbackRows.length,
     job: job
@@ -381,3 +394,27 @@ export async function listHistory(db: Db, ownerId: string, projectId: string) {
   return rows.map((r) => ({ id: r.id, event: r.event, at: r.at, actor_user_id: r.actorUserId, payload: r.payload }));
 }
 
+
+/**
+ * 조립·번역·최종 승인 단계의 요약(단계 레일 표시용). 파일 해시 검사는 하지 않으므로
+ * 승인 가능 여부의 판정은 approvalView가 합니다.
+ */
+async function postStageSummary(db: DbOrTx, project: ProjectRow) {
+  const [asm] = await db
+    .select()
+    .from(schema.assemblies)
+    .where(and(eq(schema.assemblies.projectId, project.id), isNull(schema.assemblies.resetAt)));
+  if (!asm) return { assembly: { exists: false, policy_issues: 0 }, translations: [], final: { approved: false } };
+  const slots = await db.select({ policyIssues: schema.assemblySlots.policyIssues }).from(schema.assemblySlots).where(eq(schema.assemblySlots.assemblyId, asm.id));
+  const policyIssues = slots.filter((s) => Array.isArray(s.policyIssues) && s.policyIssues.length > 0).length;
+  const trs = await translationStates(db, project.id, asm, project.targetLocales);
+  const [approval] = await db
+    .select({ id: schema.finalApprovals.id })
+    .from(schema.finalApprovals)
+    .where(and(eq(schema.finalApprovals.projectId, project.id), isNull(schema.finalApprovals.invalidatedAt)));
+  return {
+    assembly: { exists: true, policy_issues: policyIssues },
+    translations: trs.map((t) => ({ locale: t.locale, translated: !!t.translationId, confirmed: t.confirmed, stale: t.stale, unresolved: t.unresolved.length })),
+    final: { approved: !!approval },
+  };
+}

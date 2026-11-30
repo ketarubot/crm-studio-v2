@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FIELD_HELP } from "@crm/domain";
 import { api, ApiError, BASE } from "../api";
-import { Field } from "../components/Field";
+import { Field, useRequired } from "../components/Field";
 import { StageGuide } from "../components/StageGuide";
 import { useToast } from "../components/Toasts";
 import { local } from "../store";
@@ -38,6 +38,7 @@ export function FinalStage({ p }: { p: ProjectView }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [reviewer, setReviewer] = useState(local.reviewer());
+  const reviewerReq = useRequired("승인자 이름을 입력하세요.");
   const [checks, setChecks] = useState<Record<string, boolean>>({ facts: false, copy: false, images: false, legal: false });
   const post = useMutation({
     mutationFn: ({ path, body }: { path: string; body: unknown }) => api.post<{ project: ProjectView; approval: Approval }>(`/projects/${p.id}${path}`, body),
@@ -51,7 +52,7 @@ export function FinalStage({ p }: { p: ProjectView }) {
   const a = q.data;
   const allChecked = CHECKS.every(([k]) => checks[k]);
   const finalize = () => {
-    if (!reviewer.trim()) return toast.error("승인자 이름을 입력하세요.");
+    if (!reviewerReq.check(reviewer)) return;
     local.setReviewer(reviewer.trim());
     post.mutate({ path: "/finalize", body: { reviewer: reviewer.trim(), checks } }, { onSuccess: () => toast.info("최종 승인했습니다.") });
   };
@@ -106,7 +107,7 @@ export function FinalStage({ p }: { p: ProjectView }) {
               {a.warnings.length === 0 && <p className="muted">확인할 경고가 없습니다.</p>}
               <ul className="warning-list">
                 {a.warnings.map((w) => (
-                  <WarningItem key={w.target_ref} w={w} reviewer={reviewer} busy={post.isPending} onAck={(note) => post.mutate({ path: "/acknowledge", body: { target_kind: w.kind, target_ref: w.target_ref, warning_hash: w.warning_hash, reviewer: reviewer.trim(), note } })} />
+                  <WarningItem key={w.target_ref} w={w} busy={post.isPending} onAck={(note) => reviewerReq.check(reviewer) && post.mutate({ path: "/acknowledge", body: { target_kind: w.kind, target_ref: w.target_ref, warning_hash: w.warning_hash, reviewer: reviewer.trim(), note } })} />
                 ))}
               </ul>
             </section>
@@ -126,8 +127,19 @@ export function FinalStage({ p }: { p: ProjectView }) {
           </div>
           <aside className="final-panel" aria-labelledby="approve-title">
             <h2 id="approve-title">조립본 전체 승인</h2>
-            <Field help={FIELD_HELP.reviewer} required>
-              {(f) => <input {...f} maxLength={80} value={reviewer} onChange={(e) => setReviewer(e.target.value)} />}
+            <Field help={FIELD_HELP.reviewer} required error={reviewerReq.error}>
+              {(f) => (
+                <input
+                  {...f}
+                  ref={reviewerReq.ref}
+                  maxLength={80}
+                  value={reviewer}
+                  onChange={(e) => {
+                    reviewerReq.clear();
+                    setReviewer(e.target.value);
+                  }}
+                />
+              )}
             </Field>
             <fieldset className="choice-group">
               <legend>체크리스트</legend>
@@ -164,7 +176,7 @@ export function FinalStage({ p }: { p: ProjectView }) {
   );
 }
 
-function WarningItem({ w, reviewer, busy, onAck }: { w: Warning; reviewer: string; busy: boolean; onAck: (note: string) => void }) {
+function WarningItem({ w, busy, onAck }: { w: Warning; busy: boolean; onAck: (note: string) => void }) {
   const [note, setNote] = useState("");
   return (
     <li className={`warning-item${w.acknowledged ? " acked" : ""}`}>
@@ -180,7 +192,7 @@ function WarningItem({ w, reviewer, busy, onAck }: { w: Warning; reviewer: strin
       ) : (
         <div className="panel-row">
           <input className="input-inline" aria-label={`${w.label} 확인 메모`} placeholder="확인 메모(선택)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} />
-          <button type="button" className="btn btn-small" disabled={busy || !reviewer.trim()} title={reviewer.trim() ? undefined : "승인 패널에 검수자 이름을 먼저 입력하세요."} onClick={() => onAck(note)}>
+          <button type="button" className="btn btn-small" disabled={busy} onClick={() => onAck(note)}>
             확인함
           </button>
         </div>

@@ -95,7 +95,7 @@ export function ReportsPage() {
               <dd className="num">
                 {r.quality.jobs.total}개 중 실패 {r.quality.jobs.failed}, 재개 대기 {r.quality.jobs.waiting_retry}
               </dd>
-              <dt>AI 검사 fail·error 이미지</dt>
+              <dt>AI 검사 실패·오류 이미지</dt>
               <dd className="num">
                 {r.quality.image_checks.flagged}장 · 확인함으로 넘김 {pct(r.quality.image_checks.acknowledged_ratio)} · 재생성 {pct(r.quality.image_checks.regenerated_ratio)}
               </dd>
@@ -116,7 +116,7 @@ export function ReportsPage() {
             <h2 id="rep-c">비용</h2>
             <p className="section-note">
               호출 {num(r.cost.calls)}번{r.cost.duplicate_calls_skipped ? ` (복제 프로젝트의 같은 응답 ${r.cost.duplicate_calls_skipped}건은 한 번만 셈)` : ""}.{" "}
-              {r.cost.priced ? `단가표 기준 합계 ${r.cost.total_amount}` : "단가 파일(PRICE_FILE)을 주면 금액으로도 환산합니다."}
+              {r.cost.priced ? `단가표 기준 합계 ${r.cost.total_amount}` : "단가표가 설정되어 있지 않아 금액은 계산하지 않았습니다(관리자 설정)."}
             </p>
             <table className="report-table">
               <thead>

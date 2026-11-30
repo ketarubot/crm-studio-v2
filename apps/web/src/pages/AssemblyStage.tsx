@@ -357,7 +357,7 @@ function PodPanel({ p, pod, index, total, onMove, edit }: { p: ProjectView; pod:
         <label className="inline-select">
           <span className="muted">방식</span>
           <select value={pod.mode} onChange={(e) => send([{ op: "layout", pod_id: pod.pod_id, mode: e.target.value }])}>
-            <option value="grid">그리드 맞춤(HTML 텍스트)</option>
+            <option value="grid">칸 맞춤(글자는 텍스트로 유지)</option>
             <option value="free">자유 배치(이미지 1장으로)</option>
           </select>
         </label>
@@ -394,7 +394,7 @@ function PodPanel({ p, pod, index, total, onMove, edit }: { p: ProjectView; pod:
           </div>
           <label className="choice">
             <input type="checkbox" checked={!!ov.scrim} onChange={(e) => send([{ op: "layout", pod_id: pod.pod_id, overlay: { ...ov, scrim: e.target.checked } }])} />
-            <span>반투명 막(scrim)</span>
+            <span>글자 뒤에 반투명 배경 깔기</span>
           </label>
           <label className="choice">
             <input type="checkbox" checked={!!ov.mobile_stack} onChange={(e) => send([{ op: "layout", pod_id: pod.pod_id, overlay: { ...ov, mobile_stack: e.target.checked } }])} />
