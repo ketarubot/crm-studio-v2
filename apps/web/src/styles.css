@@ -85,13 +85,18 @@ table td {
 .muted {
   color: var(--ink-3);
 }
+/* 입력 요소 기본 스타일(width:100% 등)보다 항상 이기도록 !important */
 .sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
 }
 :focus-visible {
   outline: 2px solid var(--proof);
@@ -1142,4 +1147,150 @@ fieldset {
 }
 .candidate > .btn-text {
   justify-self: start;
+}
+
+/* ───── 제품 특징(5단계) ───── */
+.notice-ok {
+  background: #e8f4ee;
+  border-color: var(--ok);
+}
+.product-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.product-status {
+  font-size: var(--fs-sm);
+  color: var(--caution);
+  font-weight: 600;
+}
+.product-status.ok {
+  color: var(--ok);
+}
+.product-section h3 {
+  margin-top: 24px;
+}
+.ref-grid {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px;
+}
+.ref {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.ref img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+.ref-name {
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-warn {
+  font-size: var(--fs-sm);
+  color: var(--caution);
+}
+.ref-help {
+  font-size: var(--fs-sm);
+}
+.ref > .btn-text {
+  justify-self: start;
+}
+.uploader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+label.btn {
+  cursor: pointer;
+}
+.btn-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.uploader input:focus-visible + label {
+  outline: 2px solid var(--proof);
+  outline-offset: 2px;
+}
+.feature-empty,
+.feature-editor {
+  display: grid;
+  gap: 12px;
+}
+.actions-start {
+  justify-content: flex-start;
+}
+.feature-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.feature-table th {
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  font-weight: 600;
+  padding: 4px 8px 4px 0;
+}
+.feature-table td {
+  padding: 4px 8px 4px 0;
+  vertical-align: top;
+}
+.feature-table td:first-child {
+  width: 30%;
+}
+.feature-table td:nth-child(3) {
+  width: 160px;
+}
+.feature-table .src {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+}
+.feature-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.confirm-box {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+  padding-top: 12px;
+  border-top: 1px dashed var(--rule);
+}
+.pod-style {
+  padding: 12px 0;
+}
+@media (max-width: 640px) {
+  .feature-table thead {
+    display: none;
+  }
+  .feature-table,
+  .feature-table tbody,
+  .feature-table tr,
+  .feature-table td {
+    display: block;
+    width: 100% !important;
+  }
+  .feature-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--rule-soft);
+  }
 }

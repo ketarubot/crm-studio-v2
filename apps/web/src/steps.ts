@@ -28,7 +28,11 @@ export function buildSteps(p: ProjectView): Step[] {
   const steps: Step[] = [
     { key: "setup", label: "설정·자료", state: "done" },
     { key: "pods", label: "POD 구조", state: p.pod_version > 0 ? "done" : "open" },
-    { key: "features", label: "제품 특징", state: p.products.length ? "open" : "done", ...(p.products.length ? {} : { note: "연결된 제품이 없음" }) },
+    p.products_needing_features.length === 0
+      ? { key: "features", label: "제품 특징", state: "done", note: "이미지에 연결된 제품이 없음" }
+      : p.image_gate.length === 0
+        ? { key: "features", label: "제품 특징", state: "done" }
+        : { key: "features", label: "제품 특징", state: "open" },
     gen("order"),
     gen("copy"),
     gen("image"),

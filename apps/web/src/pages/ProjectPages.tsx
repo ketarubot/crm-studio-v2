@@ -8,6 +8,7 @@ import { Confirm } from "../components/Confirm";
 import { BriefForm, EstimatePanel, LocaleForm, ScoringForm, type BriefDraft, type LocaleDraft, type ScoringDraft } from "../components/Forms";
 import { PodEditor } from "../components/PodEditor";
 import { GenerateStage } from "./GenerateStage";
+import { FeaturesStage } from "./FeaturesStage";
 import { StageGuide } from "../components/StageGuide";
 import { StageRail } from "../components/StageRail";
 import { useToast } from "../components/Toasts";
@@ -73,7 +74,8 @@ export function ProjectStepPage() {
         {step === "setup" && <SetupStep p={p} />}
         {step === "pods" && <PodsStep p={p} />}
         {(step === "order" || step === "copy") && <GenerateStage key={step} p={p} stage={step} />}
-        {!["setup", "pods", "order", "copy"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {step === "features" && <FeaturesStage p={p} />}
+        {!["setup", "pods", "features", "order", "copy"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
       </main>
     </div>
   );
@@ -258,7 +260,6 @@ function PodsStep({ p }: { p: ProjectView }) {
 // ───────────── 아직 만들지 않은 단계 ─────────────
 
 const LATER: Record<string, string> = {
-  features: "제품 레퍼런스 사진을 올리고 외형 특징을 확정하는 화면은 5단계(제품 입력)에서 만듭니다.",
   image: "이미지 연출·생성·검사 화면은 6단계(이미지 파이프라인)에서 만듭니다.",
   assembly: "조립 화면은 7단계에서 만듭니다.",
   translation: "번역·검증 화면은 9단계에서 만듭니다.",

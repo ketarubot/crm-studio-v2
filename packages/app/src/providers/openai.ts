@@ -36,14 +36,21 @@ export class OpenAiTextModel implements TextModel {
   }
 
   async generateJson(req: TextRequest): Promise<{ data: unknown; calls: AiCallRecord[] }> {
-    const promptSha256 = sha256Hex(JSON.stringify([this.opts.model, req.system, req.user, req.schemaName]));
+    const imageHashes = (req.images ?? []).map((i) => sha256Hex(i.data));
+    const promptSha256 = sha256Hex(JSON.stringify([this.opts.model, req.system, req.user, req.schemaName, imageHashes]));
+    const userContent = req.images?.length
+      ? [
+          { type: "input_text", text: req.user },
+          ...req.images.map((i) => ({ type: "input_image", image_url: `data:${i.mime};base64,${Buffer.from(i.data).toString("base64")}` })),
+        ]
+      : req.user;
     const calls: AiCallRecord[] = [];
     const base = { purpose: req.purpose, provider: this.provider, model: this.opts.model, promptSha256, attempt: req.attempt ?? null };
     const body = JSON.stringify({
       model: this.opts.model,
       input: [
         { role: "system", content: req.system },
-        { role: "user", content: req.user },
+        { role: "user", content: userContent },
       ],
       text: { format: { type: "json_schema", name: req.schemaName, schema: req.schema, strict: true } },
     });

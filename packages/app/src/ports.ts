@@ -34,6 +34,8 @@ export interface TextRequest {
   schemaName: string;
   schema: Record<string, unknown>;
   attempt?: Record<string, unknown> | null;
+  /** 비전 입력(첨부 순서대로). 텍스트 모델에는 넣지 않습니다. */
+  images?: { mime: string; data: Uint8Array }[];
 }
 
 /** 구조화 출력 텍스트 모델(텍스트·비전 공통 인터페이스는 6단계에서 비전을 더함) */

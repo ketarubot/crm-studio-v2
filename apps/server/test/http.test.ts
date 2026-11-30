@@ -2,11 +2,14 @@ import { randomBytes } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { schema } from "@crm/db";
-import { DEFAULT_AUTH_CONFIG, drainJobs } from "@crm/app";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_AUTH_CONFIG, LocalBlobStore, drainJobs } from "@crm/app";
 import { buildApp, SESSION_COOKIE } from "../src/app.js";
 import type { ServerConfig } from "../src/config.js";
 import { testDb } from "../../../test/db.js";
-import { RUN, makeDeps, threePodInput } from "../../../packages/app/test/fixtures.js";
+import { RUN, makeDeps, samplePhoto, threePodInput } from "../../../packages/app/test/fixtures.js";
 
 const h = testDb();
 afterAll(() => h.close());
@@ -19,6 +22,7 @@ function makeApp(over: Partial<ServerConfig> = {}, limits = TEST_LIMITS) {
     db: h.db,
     config: { publicOrigin: ORIGIN, basePath: "", bodyLimit: 64 * 1024, authBodyLimit: 4 * 1024, uploadBodyLimit: 8 * 1024 * 1024, trustProxy: false, ...over },
     auth: { scryptN: 1 << 10, limits },
+    blobs: new LocalBlobStore(mkdtempSync(join(tmpdir(), "crm-http-blobs-"))),
   });
 }
 const app = makeApp();
@@ -251,5 +255,29 @@ describe("4단계 경로", () => {
     const sug = await post(`/api/projects/${id}/suggest-candidate`, { stage: "order", variant_id: variant.id, instruction: "혜택 먼저" }, a.cookie);
     expect(sug.statusCode).toBe(503);
     expect(sug.json().error).toBe("AI 제공자가 설정되지 않았습니다.");
+  });
+});
+
+describe("5단계 경로", () => {
+  it("레퍼런스 업로드(64KB 넘는 본문 허용, 8MB 한도), 파일은 소유자만, 특징 필드 경로", async () => {
+    const a = await signup();
+    const project = (await post("/api/projects", threePodInput(), a.cookie)).json().project;
+    const pid = project.products[0].id as string;
+    const photo = await samplePhoto(3, { width: 1600, height: 1200 });
+    expect(photo.length).toBeGreaterThan(64 * 1024);
+    const up = await post(`/api/projects/${project.id}/products/${pid}/references`, { action: "add", name: "fold.png", data_base64: photo }, a.cookie);
+    expect(up.statusCode).toBe(200);
+    const ref = up.json().project.products[0].references[0];
+    const file = await get(`/api/projects/${project.id}/references/${ref.id}`, a.cookie);
+    expect(file.statusCode).toBe(200);
+    expect(file.headers["content-type"]).toBe("image/jpeg");
+    const b = await signup();
+    expect((await get(`/api/projects/${project.id}/references/${ref.id}`, b.cookie)).statusCode).toBe(404);
+    const huge = await post(`/api/projects/${project.id}/products/${pid}/references`, { action: "add", name: "x.png", data_base64: "A".repeat(9 * 1024 * 1024) }, a.cookie);
+    expect(huge.statusCode).toBe(413);
+    const fields = await post(`/api/projects/${project.id}/products/${pid}/feature-fields`, { mode: "category" }, a.cookie);
+    expect(fields.json().project.products[0].features.draft.fields.length).toBeGreaterThan(3);
+    const analyze = await post(`/api/projects/${project.id}/products/${pid}/analyze`, {}, a.cookie);
+    expect(analyze.statusCode).toBe(503);
   });
 });

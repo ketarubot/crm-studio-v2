@@ -4,7 +4,11 @@ import { schema, type Db, type DbOrTx, type Tx } from "@crm/db";
 import {
   MSG,
   PodTemplateSchema,
+  confirmProblems,
   estimateCalls,
+  productsNeedingFeatures,
+  referencesKeyHash,
+  type FeatureField,
   canonicalHash,
   defaultOrder,
   evaluateStages,
@@ -18,7 +22,7 @@ import {
 import { appendAudit } from "./audit.js";
 import { badRequest } from "./errors.js";
 import { loadOwnedProject, type ProjectRow } from "./project-tx.js";
-import { loadProjectState, toEngineSnapshot, type ProjectState } from "./snapshot.js";
+import { imageGateProblems, loadProjectState, toEngineSnapshot, type ProjectState } from "./snapshot.js";
 
 export const BriefSchema = z
   .object({
@@ -284,7 +288,31 @@ export async function buildProjectView(db: DbOrTx, ownerId: string, projectId: s
       rag_mode: project.ragMode,
     },
     brief: project.brief,
-    products: state.products.map((p) => ({ id: p.id, key: p.key, name: p.name, category: p.category })),
+    products: state.products.map((p) => {
+      const draft = p.draftFeatureSetId ? state.featureSets.get(p.draftFeatureSetId) : undefined;
+      const confirmed = p.confirmedFeatureSetId ? state.featureSets.get(p.confirmedFeatureSetId) : undefined;
+      const keyHash = referencesKeyHash(state.productRefKeys[p.id] ?? []);
+      const featureView = (f: typeof draft) =>
+        f ? { id: f.id, phase: f.phase, fields: f.fields, uncertainties: f.uncertainties ?? "", values_hash: f.valuesHash, references_current: f.referencesKeyHash === keyHash, at: f.at } : null;
+      return {
+        id: p.id,
+        key: p.key,
+        name: p.name,
+        category: p.category,
+        references: state.productRefs
+          .filter((r) => r.productId === p.id)
+          .map((r) => ({ id: r.id, name: r.name, role: r.role, quality_warnings: r.qualityWarnings, sha256: r.blobSha256 })),
+        features: {
+          draft: featureView(draft),
+          confirmed: featureView(confirmed),
+          draft_differs: !!draft && !!confirmed && draft.valuesHash !== confirmed.valuesHash,
+          confirm_problems: confirmProblems(draft ? { fields: draft.fields as FeatureField[], referencesKeyHash: draft.referencesKeyHash } : null, keyHash),
+        },
+      };
+    }),
+    pod_style_references: state.podStyleRefs.map((r) => ({ id: r.id, pod_id: r.podId, name: r.name, quality_warnings: r.qualityWarnings })),
+    image_gate: imageGateProblems(state),
+    products_needing_features: productsNeedingFeatures(state.pods, state.slots),
     pod_version: state.podVersion,
     pods: state.pods,
     slots: state.slots,

@@ -21,6 +21,13 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  analyzeFeatures,
+  confirmFeatures,
+  proposeFeatureFields,
+  readReferenceFile,
+  saveFeatureDraft,
+  updatePodReferences,
+  updateProductReferences,
   editCandidate,
   listRounds,
   saveFeedback,
@@ -39,6 +46,7 @@ import {
   toAppError,
   type AuthConfig,
   type SessionUser,
+  type BlobStore,
   type TextModel,
 } from "@crm/app";
 import type { ServerConfig } from "./config.js";
@@ -84,6 +92,10 @@ export interface AppDeps {
   auth?: AuthConfig;
   /** AI 수정 제안(동기 호출)에 쓰는 텍스트 모델. 없으면 503 */
   textModel?: TextModel | null;
+  /** 비전 모델(특징 채우기). 없으면 503 */
+  visionModel?: TextModel | null;
+  /** 레퍼런스 파일 저장소 */
+  blobs: BlobStore;
   providers?: { text: boolean; vision: boolean; image: boolean };
   logError?: (err: unknown) => void;
 }
@@ -240,6 +252,31 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         if (!["order", "copy", "image"].includes(req.params.stage)) throw new AppError(404, MSG.notFound, "not_found");
         return { rounds: await listRounds(db, me(req).id, req.params.id, req.params.stage as "order") };
       });
+      // 제품 레퍼런스·POD 연출 레퍼런스(F-19~F-21): 업로드 요청은 8MB 한도
+      const uploadOpts = { bodyLimit: config.uploadBodyLimit };
+      api.post<{ Params: { id: string; pid: string } }>("/projects/:id/products/:pid/references", uploadOpts, async (req) => {
+        await updateProductReferences(db, deps.blobs, actorOf(req), req.params.id, req.params.pid, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id) };
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/pod-references", uploadOpts, async (req) => {
+        await updatePodReferences(db, deps.blobs, actorOf(req), req.params.id, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id) };
+      });
+      api.get<{ Params: { id: string; refId: string } }>("/projects/:id/references/:refId", async (req, reply) => {
+        const file = await readReferenceFile(db, deps.blobs, me(req).id, req.params.id, req.params.refId);
+        return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(Buffer.from(file.bytes));
+      });
+      // 제품 특징 필드(R-04)
+      const productMutation =
+        (fn: (id: string, pid: string, body: unknown, actor: { ownerId: string; actorUserId: string }) => Promise<unknown>) =>
+        async (req: FastifyRequest<{ Params: { id: string; pid: string } }>) => {
+          const result = await fn(req.params.id, req.params.pid, req.body, actorOf(req));
+          return { project: await buildProjectView(db, me(req).id, req.params.id), result };
+        };
+      api.post("/projects/:id/products/:pid/feature-fields", productMutation((id, pid, b, a) => proposeFeatureFields(db, deps.textModel ?? null, a, id, pid, b)));
+      api.post("/projects/:id/products/:pid/features", productMutation((id, pid, b, a) => saveFeatureDraft(db, a, id, pid, b)));
+      api.post("/projects/:id/products/:pid/analyze", productMutation((id, pid, b, a) => analyzeFeatures(db, deps.visionModel ?? null, deps.blobs, a, id, pid, b)));
+      api.post("/projects/:id/products/:pid/confirm", productMutation((id, pid, b, a) => confirmFeatures(db, a, id, pid, b)));
       api.post<{ Params: { id: string } }>("/projects/:id/suggest-candidate", async (req) => suggestCandidate(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
       api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {
         const job = await resumeJob(db, actorOf(req), req.params.id, req.params.jobId);

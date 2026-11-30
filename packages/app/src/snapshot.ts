@@ -8,7 +8,9 @@ import {
   type ReferenceKey,
   type Stage,
   canonicalHash,
+  featureGateProblems,
   isOrderStageSkipped,
+  type GateProduct,
   isStage,
   referencesKeyHash,
   renderFingerprint,
@@ -25,6 +27,12 @@ export interface ProjectState {
   productRefKeys: Record<string, ReferenceKey[]>;
   productFeatureHashes: Record<string, string | null>;
   podStyleRefKeys: Record<string, ReferenceKey[]>;
+  /** 활성 제품 레퍼런스 행 */
+  productRefs: (typeof schema.productReferences.$inferSelect)[];
+  /** 활성 POD 연출 레퍼런스 행 */
+  podStyleRefs: (typeof schema.podStyleReferences.$inferSelect)[];
+  /** 제품의 초안·확정본 특징 세트(id → 행) */
+  featureSets: Map<string, typeof schema.productFeatureSets.$inferSelect>;
   generations: Partial<Record<Stage, typeof schema.generations.$inferSelect & { variants: (typeof schema.variants.$inferSelect)[] }>>;
   selections: Partial<Record<Stage, typeof schema.selections.$inferSelect>>;
   images: (typeof schema.images.$inferSelect)[];
@@ -42,10 +50,9 @@ export async function loadProjectState(tx: DbOrTx, project: ProjectRow): Promise
     .select()
     .from(schema.productReferences)
     .where(and(eq(schema.productReferences.projectId, pid), isNull(schema.productReferences.removedAt)));
-  const confirmedIds = products.map((p) => p.confirmedFeatureSetId).filter((x): x is string => !!x);
-  const featureSets = confirmedIds.length
-    ? await tx.select().from(schema.productFeatureSets).where(inArray(schema.productFeatureSets.id, confirmedIds))
-    : [];
+  const setIds = products.flatMap((p) => [p.confirmedFeatureSetId, p.draftFeatureSetId]).filter((x): x is string => !!x);
+  const featureSets = setIds.length ? await tx.select().from(schema.productFeatureSets).where(inArray(schema.productFeatureSets.id, setIds)) : [];
+  refs.sort((a, b) => a.ordinal - b.ordinal);
   const styleRefs = await tx
     .select()
     .from(schema.podStyleReferences)
@@ -97,10 +104,35 @@ export async function loadProjectState(tx: DbOrTx, project: ProjectRow): Promise
     productRefKeys,
     productFeatureHashes,
     podStyleRefKeys,
+    productRefs: refs,
+    podStyleRefs: styleRefs.sort((a, b) => a.ordinal - b.ordinal),
+    featureSets: new Map(featureSets.map((f) => [f.id, f])),
     generations,
     selections,
     images: imgs,
   };
+}
+
+/** 이미지 생성 게이트 입력(R-04 5번, F-10 2번) */
+export function gateProducts(state: ProjectState): GateProduct[] {
+  return state.products.map((p) => {
+    const refs = state.productRefs.filter((r) => r.productId === p.id);
+    const confirmed = p.confirmedFeatureSetId ? state.featureSets.get(p.confirmedFeatureSetId) : undefined;
+    const draft = p.draftFeatureSetId ? state.featureSets.get(p.draftFeatureSetId) : undefined;
+    return {
+      key: p.key,
+      name: p.name,
+      productRefCount: refs.filter((r) => r.role === "product").length,
+      refCount: refs.length,
+      refsKeyHash: referencesKeyHash(state.productRefKeys[p.id] ?? []),
+      confirmed: confirmed ? { valuesHash: confirmed.valuesHash, referencesKeyHash: confirmed.referencesKeyHash } : null,
+      draft: draft ? { valuesHash: draft.valuesHash } : null,
+    };
+  });
+}
+
+export function imageGateProblems(state: ProjectState): string[] {
+  return featureGateProblems(state.pods, state.slots, gateProducts(state));
 }
 
 /** pod_id → 연결된 제품 id(POD 구조는 제품 key로 연결) */

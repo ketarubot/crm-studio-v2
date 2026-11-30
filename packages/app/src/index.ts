@@ -17,3 +17,6 @@ export * from "./candidates.js";
 export * from "./providers/models.js";
 export { OpenAiTextModel } from "./providers/openai.js";
 export { LoopCandidateGenerator } from "./providers/loop-generator.js";
+export * from "./images.js";
+export * from "./references.js";
+export * from "./product-features.js";

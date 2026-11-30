@@ -152,3 +152,34 @@ export const stageOf = (view: { stages: { stage: string }[] }, stage: Stage) => 
   generation: { id: string; round: number; status: string; variants: { id: string; payload: Record<string, unknown>; images: { id: string; status: string }[] }[] } | null;
   selection: { id: string; variant_id: string; auto: boolean } | null;
 };
+
+// ───────── 제품 입력(5단계) 보조 ─────────
+import sharp from "sharp";
+import { confirmFeatures, saveFeatureDraft, updateProductReferences } from "../src/index.js";
+
+/** 테스트용 사진(PNG, base64). seed로 내용을 바꿔 해시가 다르게 */
+export async function samplePhoto(seed = 0, opts: { width?: number; height?: number; dark?: boolean } = {}): Promise<string> {
+  const width = opts.width ?? 1200;
+  const height = opts.height ?? 900;
+  const bg = opts.dark ? { r: 10, g: 10, b: 12 } : { r: 255, g: 255, b: 255 };
+  const stripes = Array.from({ length: 12 }, (_, i) => ({
+    input: { create: { width: Math.round(width / 24), height, channels: 3 as const, background: { r: (i * 37 + seed * 13) % 200, g: 60, b: 90 } } },
+    left: Math.round((i * width) / 12),
+    top: 0,
+  }));
+  const buf = await sharp({ create: { width, height, channels: 3, background: bg } }).composite(stripes).png().toBuffer();
+  return buf.toString("base64");
+}
+
+/** 제품 레퍼런스 1장 + 특징 확정까지(이미지 생성 게이트 통과용) */
+export async function confirmProductForImages(db: Db, deps: Pick<JobDeps, "blobs">, actor: { ownerId: string; actorUserId: string }, projectId: string, productId: string, seed = 0) {
+  await updateProductReferences(db, deps.blobs, actor, projectId, productId, { action: "add", name: `photo-${seed}.png`, data_base64: await samplePhoto(seed), role: "product" });
+  await saveFeatureDraft(db, actor, projectId, productId, {
+    fields: [
+      { id: "f_shape", label: "전체 형태", value: `세로로 긴 직사각형 ${seed}`, status: "filled" },
+      { id: "f_color", label: "색상·마감", value: "", status: "not_visible" },
+    ],
+    uncertainties: "",
+  });
+  await confirmFeatures(db, actor, projectId, productId, {});
+}

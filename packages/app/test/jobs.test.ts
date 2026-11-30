@@ -17,7 +17,7 @@ import {
   selectCandidate,
 } from "../src/index.js";
 import { testDb } from "../../../test/db.js";
-import { RUN, makeDeps, makeProject, makeUser, stageOf } from "./fixtures.js";
+import { RUN, confirmProductForImages, makeDeps, makeProject, makeUser, stageOf } from "./fixtures.js";
 
 const h = testDb();
 afterAll(() => h.close());
@@ -29,6 +29,9 @@ async function projectAtImageDesigned() {
   const actor = { ownerId: user.id, actorUserId: user.id };
   const deps = makeDeps(db);
   const view = () => buildProjectView(db, user.id, project.id);
+  // 제품 이미지 슬롯에 연결된 제품은 레퍼런스와 확정 특징이 있어야 image 생성 가능(R-04 게이트)
+  const v0 = await view();
+  for (const [i, pr] of v0.products.entries()) await confirmProductForImages(db, deps, actor, project.id, pr.id, i);
   for (const stage of ["order", "copy", "image"] as const) {
     await requestGenerate(db, actor, project.id, { stage });
     await drainJobs(deps, RUN);

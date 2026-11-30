@@ -1,4 +1,4 @@
-import { StageRuleError, PodStructureError, MSG } from "@crm/domain";
+import { FeatureError, StageRuleError, PodStructureError, MSG } from "@crm/domain";
 
 /** HTTP로 그대로 내보낼 수 있는 오류. message는 검증된 한국어 문장만 담습니다. */
 export class AppError extends Error {
@@ -20,5 +20,6 @@ export function toAppError(err: unknown): AppError | null {
   if (err instanceof AppError) return err;
   if (err instanceof StageRuleError) return new AppError(err.status, err.message, "stage_rule");
   if (err instanceof PodStructureError) return new AppError(400, err.message, "pod_structure");
+  if (err instanceof FeatureError) return new AppError(400, err.message, "feature");
   return null;
 }

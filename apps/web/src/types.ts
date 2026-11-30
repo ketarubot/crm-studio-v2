@@ -50,6 +50,33 @@ export interface RoundView {
   variants: (VariantView & { replaced_at: string | null; feedback: { id: string; verdict: string; keep: string | null; change: string | null; avoid: string | null; reviewer: string; at: string }[] })[];
 }
 
+export interface FeatureFieldView {
+  id: string;
+  label: string;
+  value: string;
+  status: "filled" | "not_visible" | "uncertain" | "empty";
+  source: string;
+}
+
+export interface FeatureSetView {
+  id: string;
+  phase: string;
+  fields: FeatureFieldView[];
+  uncertainties: string;
+  values_hash: string;
+  references_current: boolean;
+  at: string;
+}
+
+export interface ProductView {
+  id: string;
+  key: string;
+  name: string;
+  category: string;
+  references: { id: string; name: string; role: "product" | "color" | "style"; quality_warnings: string[]; sha256: string }[];
+  features: { draft: FeatureSetView | null; confirmed: FeatureSetView | null; draft_differs: boolean; confirm_problems: string[] };
+}
+
 export interface ProjectView {
   id: string;
   revision: number;
@@ -64,7 +91,10 @@ export interface ProjectView {
     rag_mode: string;
   };
   brief: { persona: string; persona_description?: string; persona_keywords?: string; intensity: string; goal: string };
-  products: { id: string; key: string; name: string; category: string }[];
+  products: ProductView[];
+  pod_style_references: { id: string; pod_id: string; name: string; quality_warnings: string[] }[];
+  image_gate: string[];
+  products_needing_features: string[];
   pod_version: number;
   pods: PodTemplate[];
   slots: FlatSlot[];

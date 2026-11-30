@@ -11,7 +11,7 @@ import {
   selectCandidate,
 } from "../src/index.js";
 import { testDb } from "../../../test/db.js";
-import { RUN, makeDeps, makeProject, makeUser, onePodInput, stageOf } from "./fixtures.js";
+import { RUN, confirmProductForImages, makeDeps, makeProject, makeUser, onePodInput, stageOf } from "./fixtures.js";
 
 const h = testDb();
 afterAll(() => h.close());
@@ -75,6 +75,7 @@ describe("단계 엔진: 생성 → 선택 흐름", () => {
     await t.select("order");
     await t.generate("copy");
     await t.select("copy", 2);
+    for (const [i, pr] of (await t.view()).products.entries()) await confirmProductForImages(db, t.deps, t.actor, t.project.id, pr.id, i);
     const v = await t.generate("image");
     expect(stageOf(v, "image").status).toBe("designed");
     const variant = stageOf(v, "image").generation!.variants[0]!;

@@ -8,7 +8,7 @@ import { invalidate } from "./invalidate.js";
 import { isUuid, withProjectMutation } from "./project-tx.js";
 import { refreshListStatus } from "./projects.js";
 import { enqueueJob, RESUMABLE_WHEN_FAILED, type JobKind, type JobRow } from "./queue.js";
-import { loadProjectState, toEngineSnapshot, type ProjectState } from "./snapshot.js";
+import { imageGateProblems, loadProjectState, toEngineSnapshot, type ProjectState } from "./snapshot.js";
 
 const stageEnum = z.enum(GENERATION_STAGES);
 
@@ -58,6 +58,11 @@ export async function requestGenerate(db: Db, actor: Actor, projectId: string, r
     async ({ tx, project }) => {
       const state = await loadProjectState(tx, project);
       const fingerprint = assertCanGenerate(input.stage, toEngineSnapshot(state));
+      // 재개가 아닌 image 생성은 제품 특징 게이트를 먼저 확인합니다(F-10 2·4번, R-04 5번)
+      if (input.stage === "image") {
+        const gate = imageGateProblems(state);
+        if (gate.length) throw badRequest(gate.join(" "));
+      }
       const previous = state.generations[input.stage];
 
       // 직전 시도가 실패했고 입력이 같으면 이전 맥락을 그대로 씁니다(F-10 5번).

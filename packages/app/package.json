@@ -3,6 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@crm/domain": "workspace:*", "@crm/db": "workspace:*", "drizzle-orm": "^0.45.0", "zod": "^4.1.0" }
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@crm/db": "workspace:*",
+    "@crm/domain": "workspace:*",
+    "drizzle-orm": "^0.45.0",
+    "sharp": "^0.34.5",
+    "zod": "^4.1.0"
+  }
 }
