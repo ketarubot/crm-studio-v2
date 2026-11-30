@@ -1613,3 +1613,64 @@ label.btn {
     flex-direction: column;
   }
 }
+
+/* ───── 최종 승인(8단계) ───── */
+.project-main:has(.final-layout) {
+  max-width: 1180px;
+}
+.final-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 32px;
+  align-items: start;
+}
+/* 최종 승인 패널은 넓은 화면에서 옆 칼럼에 고정(R-09) */
+.final-panel {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--proof);
+  border-radius: var(--radius);
+}
+.blockers {
+  padding: 10px 12px;
+  background: var(--error-soft);
+  border-radius: var(--radius);
+}
+.warning-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  display: grid;
+  gap: 10px;
+}
+.warning-item {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--caution);
+  border-radius: var(--radius);
+  background: var(--sheet);
+}
+.warning-item.acked {
+  border-left-color: var(--ok);
+}
+.ok-text {
+  color: var(--ok);
+}
+.final-done {
+  border-top: 3px solid var(--ok);
+}
+@media (max-width: 960px) {
+  .final-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .final-panel {
+    position: static;
+  }
+}

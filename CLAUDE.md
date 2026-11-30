@@ -44,7 +44,8 @@ packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜�
                     단계 엔진(requestGenerate/selectCandidate/resumeJob), 설정·브리프·POD 구조·예제(setup.ts),
                     피드백·라운드·편집·AI 수정 제안(candidates.ts), 업로드 정규화·품질 경고(images.ts, sharp),
                     제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
-                    프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
+                    프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts),
+                    경고 확인·최종 승인·ZIP/manifest(approval.ts), 번역 상태 조회(translation-status.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
                     제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
@@ -108,6 +109,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - 이미지 제공자는 Gemini API(`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`). Vertex 경로는 없다. 상대 경로 `BLOB_DIR`는 `resolveDataDir`로 워크스페이스 루트 기준으로 푼다(서버·워커가 같은 저장소를 보도록).
 - **조립(R-09~R-13)**: 이미지 단계를 고르면 `createAssemblyFromSelections`가 같은 트랜잭션에서 조립본을 만든다. 조립 수정(`editAssembly`의 ops)은 앞 단계를 무효화하지 않고 `assembly_edits`에 before/after를 남긴다. 카피를 고치면 `checkCopy`를 바로 돌려 `assembly_slots.policy_issues`에 저장(저장은 막지 않고 최종 승인을 막음). 조립에서 이미지 재생성은 조립 소유 이미지(`images.assembly_id`).
 - **이메일 HTML은 `@crm/email`의 문자열 템플릿**(React 대신: 결정적 바이트와 의존성 최소화). 미리보기는 Shadow DOM, 모바일 규칙은 `.m375` 범위 CSS로 같은 마크업에 적용. 자유 배치 POD는 Playwright로 2배 렌더링해 `pod_renders`에 해시로 고정하고, 입력 해시가 같으면 다시 렌더링하지 않는다. 헤드리스 렌더링 입력은 data URL만 쓰고 네트워크 요청은 막는다.
+- **최종 승인(R-14, F-34, F-35)**: 경고(검사 fail·error/결과 없음, 가독성, 점수선 미달, 번역 미해결)는 `warning_hash`가 지금 계산한 값과 같은 확인 기록이 있어야 통과. 카피 정책 위반·이미지 없음·파일 해시 불일치·자유 배치 alt/렌더 누락·번역 미확인은 확인으로 넘길 수 없는 막는 항목. 승인 때 언어별 내보내기 HTML(상대 경로 `images/<sha>.<ext>`)의 sha256을 저장하고, ZIP을 만들 때 다시 계산해 다르면 409.
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
 - 세션: 무작위 32바이트, DB에는 sha256만, 7일, 쿠키 httpOnly + SameSite=Strict + (https면) Secure, 경로는 BASE_PATH. 비밀번호는 scrypt, 로그인 실패 문구는 하나("로그인 정보가 올바르지 않습니다."). 레이트 리밋은 IP·아이디별.
@@ -123,7 +125,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 5. 제품 입력: 레퍼런스 업로드·정규화·품질 경고(F-19, F-20), POD 연출 레퍼런스(F-21), 특징 필드 제안·채우기·수정·확정과 이미지 게이트(R-04), 제품 특징 화면
 - [x] 6. 이미지 파이프라인: 프롬프트 검수 게이트(F-23), 렌더·체크포인트(F-24, R-08), Gemini 어댑터, AI 검사(F-26), 자동 재생성(F-27), 재검사·개별 재생성(F-28), 429 재개(F-29), 이미지 화면
 - [x] 7. 조립: 화면 구성·Shadow DOM 미리보기·600/375 축소 뷰포트(R-09), HTML 생성(F-30), 전면 수정(R-10), 그리드·오버레이(R-11a, R-12), 가독성 계산·AI 검사(R-13), 자유 배치(R-11b)
-- [ ] 8~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
+- [x] 8. 승인·내보내기: 경고 확인·최종 승인 1회(R-14 + F-34), ZIP·manifest(F-35), 최종 승인 화면(옆 칼럼 고정 패널)
+- [ ] 9~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

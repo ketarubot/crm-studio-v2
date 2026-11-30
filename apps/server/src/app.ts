@@ -21,6 +21,11 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  acknowledgeWarning,
+  approvalView,
+  buildManifest,
+  exportZip,
+  finalizeProject,
   aiReadabilityCheck,
   assemblyPreview,
   assemblyView,
@@ -338,6 +343,24 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.get<{ Params: { id: string; sha: string } }>("/projects/:id/assembly-files/:sha", async (req, reply) => {
         const file = await readAssemblyFile(db, deps.blobs, me(req).id, req.params.id, req.params.sha);
         return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(file.bytes);
+      });
+      // 경고 확인·최종 승인·내보내기(R-14, F-34, F-35)
+      api.get<{ Params: { id: string } }>("/projects/:id/approval", async (req) => approvalView(db, deps.blobs, me(req).id, req.params.id));
+      api.post<{ Params: { id: string } }>("/projects/:id/acknowledge", async (req) => {
+        await acknowledgeWarning(db, deps.blobs, actorOf(req), req.params.id, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id), approval: await approvalView(db, deps.blobs, me(req).id, req.params.id) };
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/finalize", async (req) => {
+        await finalizeProject(db, deps.blobs, actorOf(req), req.params.id, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id), approval: await approvalView(db, deps.blobs, me(req).id, req.params.id) };
+      });
+      api.get<{ Params: { id: string } }>("/projects/:id/export", async (req, reply) => {
+        const { zip, filename } = await exportZip(db, deps.blobs, me(req).id, req.params.id);
+        return reply.header("content-type", "application/zip").header("content-disposition", `attachment; filename="${filename}"`).send(Buffer.from(zip));
+      });
+      api.get<{ Params: { id: string } }>("/projects/:id/manifest", async (req, reply) => {
+        const m = await buildManifest(db, deps.blobs, me(req).id, req.params.id);
+        return reply.header("content-disposition", `attachment; filename="manifest-${req.params.id.slice(0, 8)}.json"`).send(m);
       });
       api.post<{ Params: { id: string } }>("/projects/:id/suggest-candidate", async (req) => suggestCandidate(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
       api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {

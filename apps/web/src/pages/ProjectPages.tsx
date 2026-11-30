@@ -10,6 +10,7 @@ import { PodEditor } from "../components/PodEditor";
 import { GenerateStage } from "./GenerateStage";
 import { FeaturesStage } from "./FeaturesStage";
 import { AssemblyStage } from "./AssemblyStage";
+import { FinalStage } from "./FinalStage";
 import { StageGuide } from "../components/StageGuide";
 import { StageRail } from "../components/StageRail";
 import { useToast } from "../components/Toasts";
@@ -77,7 +78,8 @@ export function ProjectStepPage() {
         {(step === "order" || step === "copy" || step === "image") && <GenerateStage key={step} p={p} stage={step} />}
         {step === "features" && <FeaturesStage p={p} />}
         {step === "assembly" && <AssemblyStage p={p} />}
-        {!["setup", "pods", "features", "order", "copy", "image", "assembly"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {step === "final" && <FinalStage p={p} />}
+        {!["setup", "pods", "features", "order", "copy", "image", "assembly", "final"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
       </main>
     </div>
   );
@@ -263,7 +265,6 @@ function PodsStep({ p }: { p: ProjectView }) {
 
 const LATER: Record<string, string> = {
   translation: "번역·검증 화면은 9단계에서 만듭니다.",
-  final: "경고 확인과 최종 승인 화면은 8단계에서 만듭니다.",
 };
 
 function LaterStep({ p, title, note, step }: { p: ProjectView; title: string; note?: string; step: StepKey }) {
