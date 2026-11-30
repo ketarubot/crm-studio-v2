@@ -1,0 +1,35 @@
+{
+  "name": "crm-studio-v2",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "db:generate": "pnpm --filter @crm/db generate",
+    "db:migrate": "pnpm --filter @crm/db migrate",
+    "dev:server": "pnpm --filter @crm/server dev",
+    "dev:worker": "pnpm --filter @crm/worker dev",
+    "test": "vitest run",
+    "test:unit": "vitest run --project domain",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
+    "dev:web": "pnpm --filter @crm/web dev",
+    "build:web": "pnpm --filter @crm/web build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.0",
+    "vitest": "^4.0.0",
+    "@crm/app": "workspace:*",
+    "@crm/db": "workspace:*",
+    "@crm/domain": "workspace:*",
+    "@crm/server": "workspace:*",
+    "pg": "^8.16.0",
+    "@types/pg": "^8.15.0",
+    "drizzle-orm": "^0.45.0"
+  }
+}

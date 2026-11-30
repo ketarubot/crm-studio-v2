@@ -1,0 +1,56 @@
+import { eq } from "drizzle-orm";
+import { schema, type Db, type DbOrTx } from "@crm/db";
+import type { AiCallRecord, BlobStore, CandidateGenerator, ImageRenderer } from "../ports.js";
+import type { JobRow } from "../queue.js";
+import type { ProjectRow } from "../project-tx.js";
+
+export interface JobDeps {
+  db: Db;
+  generator: CandidateGenerator;
+  renderer: ImageRenderer;
+  blobs: BlobStore;
+}
+
+/** 과금된 AI 호출 기록. 결과를 버리더라도 남도록 별도로 즉시 저장합니다(4.7). */
+export async function recordAiCalls(
+  db: DbOrTx,
+  job: JobRow,
+  calls: AiCallRecord[],
+  target: { kind: string; id: string } | null,
+): Promise<string[]> {
+  if (!calls.length) return [];
+  const rows = await db
+    .insert(schema.aiCalls)
+    .values(
+      calls.map((c) => ({
+        ownerId: job.ownerId,
+        projectId: job.projectId,
+        jobId: job.id,
+        purpose: c.purpose,
+        targetKind: target?.kind ?? null,
+        targetId: target?.id ?? null,
+        attempt: c.attempt ?? null,
+        provider: c.provider,
+        model: c.model,
+        promptSha256: c.promptSha256,
+        responseId: c.responseId ?? null,
+        usage: c.usage ?? null,
+        outcome: c.outcome,
+        errorCode: c.errorCode ?? null,
+        durationMs: c.durationMs ?? null,
+      })),
+    )
+    .returning({ id: schema.aiCalls.id });
+  return rows.map((r) => r.id);
+}
+
+export async function loadJobProject(db: DbOrTx, job: JobRow): Promise<ProjectRow> {
+  const [p] = await db.select().from(schema.projects).where(eq(schema.projects.id, job.projectId));
+  return p!;
+}
+
+/** 프로젝트 행을 잠그고 다시 읽습니다(결과 저장 직전) */
+export async function lockJobProject(db: DbOrTx, job: JobRow): Promise<ProjectRow> {
+  const [p] = await db.select().from(schema.projects).where(eq(schema.projects.id, job.projectId)).for("update");
+  return p!;
+}

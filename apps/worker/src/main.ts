@@ -1,0 +1,52 @@
+import pg from "pg";
+import { createDb } from "@crm/db";
+import { LocalBlobStore, drainJobs, recoverInterruptedJobs, unconfiguredGenerator, unconfiguredRenderer } from "@crm/app";
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  console.error("DATABASE_URL이 설정되지 않았습니다.");
+  process.exit(1);
+}
+const workerId = process.env.WORKER_ID ?? `worker-${process.pid}`;
+const leaseMs = 30_000;
+const handle = createDb(databaseUrl);
+const deps = {
+  db: handle.db,
+  // 제공자 어댑터는 4·6단계에서 연결합니다. 그 전에는 실패를 그대로 알립니다(원칙 5).
+  generator: unconfiguredGenerator,
+  renderer: unconfiguredRenderer,
+  blobs: new LocalBlobStore(process.env.BLOB_DIR ?? ".data/blobs"),
+};
+const opts = { workerId, leaseMs, logError: (err: unknown) => console.error("[worker]", (err as Error)?.name ?? "Error") };
+
+// 재시작 복구(4.5): 이 워커가 잡고 있던 작업과 임대가 끝난 작업을 waiting_retry로
+const recovered = await recoverInterruptedJobs(handle.db, { workerId });
+if (recovered) console.log(`재시작 전 실행 중이던 작업 ${recovered}개를 재개 대기로 바꿨습니다.`);
+
+let wake: (() => void) | null = null;
+const listener = new pg.Client({ connectionString: databaseUrl });
+await listener.connect();
+await listener.query("LISTEN crm_jobs");
+listener.on("notification", () => wake?.());
+
+let running = true;
+const stop = async () => {
+  running = false;
+  wake?.();
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+
+console.log(`워커 ${workerId}가 작업을 기다립니다.`);
+while (running) {
+  await drainJobs(deps, opts);
+  // 알림이 오거나 2초가 지나면 다시 확인(임대 만료 복구도 주기적으로)
+  await new Promise<void>((resolve) => {
+    wake = resolve;
+    setTimeout(resolve, 2000);
+  });
+  wake = null;
+  await recoverInterruptedJobs(handle.db);
+}
+await listener.end();
+await handle.close();

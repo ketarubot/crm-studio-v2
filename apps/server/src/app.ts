@@ -1,0 +1,237 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import cookie from "@fastify/cookie";
+import { z, ZodError } from "zod";
+import type { Db } from "@crm/db";
+import {
+  COPY_ROLES,
+  FIELD_HELP,
+  IMAGE_PURPOSES,
+  INPUT_MODE_NOTE,
+  LAYOUTS,
+  LOCALE_POLICIES,
+  MSG,
+  PERSONA_PRESETS,
+  POD_TYPES,
+  PRODUCT_CATEGORIES,
+  RUBRIC_PRESETS,
+} from "@crm/domain";
+import {
+  AppError,
+  AuthService,
+  DEFAULT_AUTH_CONFIG,
+  SESSION_TTL_MS,
+  buildProjectView,
+  createExampleProject,
+  createProject,
+  updateBrief,
+  updatePods,
+  updateSettings,
+  listHistory,
+  listProjects,
+  recoverInterruptedJobs,
+  requestGenerate,
+  resumeJob,
+  selectCandidate,
+  toAppError,
+  type AuthConfig,
+  type SessionUser,
+} from "@crm/app";
+import type { ServerConfig } from "./config.js";
+
+// 검증 오류 문구를 한국어로(앱 UI·오류 메시지는 한국어, 원칙 7)
+z.config(z.locales.ko());
+
+export const SESSION_COOKIE = "crm_session";
+
+const PATH_WORDS: Record<string, string> = {
+  products: "제품",
+  pods: "POD",
+  copy_slots: "카피 슬롯",
+  image_slots: "이미지 슬롯",
+  item_sources: "카드",
+  brief: "브리프",
+  settings: "설정",
+  scoring: "채점",
+  target_locales: "대상 언어",
+};
+
+/** 검증 오류 위치를 사람이 읽는 말로: ["pods", 1, "copy_slots", 0, "source_text"] → "POD 2 > 카피 슬롯 1: " */
+export function humanizePath(path: PropertyKey[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < path.length; i++) {
+    const word = PATH_WORDS[String(path[i])];
+    if (!word) continue;
+    const next = path[i + 1];
+    parts.push(typeof next === "number" ? `${word} ${next + 1}` : word);
+  }
+  return parts.length ? `${parts.join(" > ")}: ` : "";
+}
+
+declare module "fastify" {
+  interface FastifyRequest {
+    user: SessionUser | null;
+  }
+}
+
+export interface AppDeps {
+  db: Db;
+  config: ServerConfig;
+  auth?: AuthConfig;
+  logError?: (err: unknown) => void;
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+/** 세션 없이 부를 수 있는 경로(접두 제외) */
+const PUBLIC_ROUTES = new Set(["/api/auth/signup", "/api/auth/login", "/api/auth/check-nickname", "/api/auth/logout", "/api/config"]);
+
+export function buildApp(deps: AppDeps): FastifyInstance {
+  const { db, config } = deps;
+  const auth = new AuthService(db, deps.auth ?? DEFAULT_AUTH_CONFIG);
+  const app = Fastify({ bodyLimit: config.bodyLimit, trustProxy: config.trustProxy, logger: false });
+  const secureCookie = config.publicOrigin.startsWith("https://");
+  const cookiePath = config.basePath || "/";
+
+  app.register(cookie);
+  app.decorateRequest("user", null);
+
+  const routePath = (req: FastifyRequest) => {
+    const url = req.routeOptions.url ?? req.url.split("?")[0] ?? "";
+    return config.basePath && url.startsWith(config.basePath) ? url.slice(config.basePath.length) : url;
+  };
+
+  // API 게이트 1: 상태를 바꾸는 요청은 Origin이 공개 Origin과 같아야 합니다(403).
+  app.addHook("onRequest", async (req) => {
+    if (SAFE_METHODS.has(req.method)) return;
+    if (req.headers.origin !== config.publicOrigin) throw new AppError(403, MSG.forbiddenOrigin, "forbidden_origin");
+  });
+
+  // API 게이트 2: 세션(401). 공개 경로 외 모든 /api 경로.
+  app.addHook("preHandler", async (req) => {
+    const path = routePath(req);
+    req.user = await auth.sessionUser(req.cookies[SESSION_COOKIE]);
+    if (!PUBLIC_ROUTES.has(path) && path.startsWith("/api/") && !req.user) throw new AppError(401, MSG.unauthenticated, "unauthenticated");
+  });
+
+  app.setErrorHandler((err, _req, reply) => {
+    const appErr = toAppError(err);
+    if (appErr) return reply.status(appErr.status).send({ error: appErr.message, ...(appErr.code ? { code: appErr.code } : {}) });
+    if (err instanceof ZodError) {
+      const first = err.issues[0];
+      const where = first ? humanizePath(first.path) : "";
+      return reply.status(400).send({ error: `${where}${first?.message ?? "입력이 올바르지 않습니다."}`, code: "validation" });
+    }
+    const e = err as { code?: string; statusCode?: number };
+    if (e.code === "FST_ERR_CTP_BODY_TOO_LARGE") return reply.status(413).send({ error: MSG.bodyTooLarge, code: "body_too_large" });
+    if (e.code === "FST_ERR_CTP_INVALID_MEDIA_TYPE" || e.code === "FST_ERR_CTP_EMPTY_JSON_BODY" || e.statusCode === 400) {
+      return reply.status(400).send({ error: MSG.invalidJson, code: "invalid_body" });
+    }
+    // 원본 오류 문자열(자격 증명이 섞일 수 있음)은 응답하지 않습니다(원칙 6).
+    deps.logError?.(err);
+    return reply.status(500).send({ error: MSG.internal, code: "internal" });
+  });
+
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: MSG.notFound, code: "not_found" }));
+
+  const setSessionCookie = (reply: FastifyReply, token: string) =>
+    reply.setCookie(SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: "strict",
+      secure: secureCookie,
+      path: cookiePath,
+      maxAge: Math.floor(SESSION_TTL_MS / 1000),
+    });
+
+  const me = (req: FastifyRequest) => req.user!;
+  const actorOf = (req: FastifyRequest) => ({ ownerId: me(req).id, actorUserId: me(req).id });
+  const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+  app.register(
+    async (api) => {
+      // ─── 인증(F-01~F-03) ───
+      const authOpts = { bodyLimit: config.authBodyLimit };
+      api.post("/auth/signup", authOpts, async (req, reply) => {
+        const b = body(req);
+        const r = await auth.signup({ nickname: str(b.nickname), password: str(b.password) }, req.ip);
+        setSessionCookie(reply, r.token);
+        return reply.status(201).send({ user: r.user });
+      });
+      api.post("/auth/login", authOpts, async (req, reply) => {
+        const b = body(req);
+        const r = await auth.login({ identifier: str(b.identifier), password: str(b.password) }, req.ip);
+        setSessionCookie(reply, r.token);
+        return { user: r.user };
+      });
+      api.post("/auth/check-nickname", authOpts, async (req) => auth.checkNickname(str(body(req).nickname)));
+      api.post("/auth/logout", authOpts, async (req, reply) => {
+        await auth.logout(req.cookies[SESSION_COOKIE]);
+        reply.clearCookie(SESSION_COOKIE, { path: cookiePath });
+        // 브라우저에 기억한 프로젝트·검수자 이름은 화면 코드가 지웁니다(F-03).
+        return reply.status(204).send();
+      });
+      api.get("/auth/me", async (req) => ({ user: me(req) }));
+
+      // ─── 설정(값은 보내지 않음) ───
+      api.get("/config", async () => ({ providers: { text: false, vision: false, image: false } }));
+
+      // ─── 프리셋과 입력 안내(R-05, R-06). 화면과 서버가 같은 규칙을 씁니다 ───
+      api.get("/presets", async () => ({
+        personas: PERSONA_PRESETS,
+        categories: PRODUCT_CATEGORIES,
+        pod_types: POD_TYPES,
+        copy_roles: COPY_ROLES,
+        image_purposes: IMAGE_PURPOSES,
+        layouts: LAYOUTS,
+        locales: Object.keys(LOCALE_POLICIES),
+        rubrics: RUBRIC_PRESETS.map((r) => ({ key: r.key, name: r.name, criteria: r.criteria.map((c) => c.name) })),
+        field_help: FIELD_HELP,
+        input_mode_note: INPUT_MODE_NOTE,
+      }));
+
+      // ─── 프로젝트(F-04, F-09) ───
+      api.get("/projects", async (req) => ({ projects: await listProjects(db, me(req).id) }));
+      api.post("/projects", async (req, reply) => {
+        const project = await createProject(db, me(req).id, req.body);
+        return reply.status(201).send({ project: await buildProjectView(db, me(req).id, project.id) });
+      });
+      api.post("/projects/example", async (req, reply) => {
+        const project = await createExampleProject(db, me(req).id);
+        return reply.status(201).send({ project: await buildProjectView(db, me(req).id, project.id) });
+      });
+      // 설정·브리프·POD 구조(R-02, R-07, F-09, R-01). 응답은 항상 갱신된 프로젝트 뷰
+      const mutation =
+        (fn: (db: Db, actor: { ownerId: string; actorUserId: string }, id: string, body: unknown) => Promise<unknown>) =>
+        async (req: FastifyRequest<{ Params: { id: string } }>) => {
+          await fn(db, actorOf(req), req.params.id, req.body);
+          return { project: await buildProjectView(db, me(req).id, req.params.id) };
+        };
+      api.post<{ Params: { id: string } }>("/projects/:id/settings", mutation(updateSettings));
+      api.post<{ Params: { id: string } }>("/projects/:id/brief", mutation(updateBrief));
+      api.post<{ Params: { id: string } }>("/projects/:id/pods", mutation(updatePods));
+      api.get<{ Params: { id: string } }>("/projects/:id", async (req) => {
+        const view = await buildProjectView(db, me(req).id, req.params.id); // 소유권 확인(404)이 먼저
+        // 조회 시 재시작 복구(4.5): 임대가 끝난 running 작업을 waiting_retry로
+        if (await recoverInterruptedJobs(db, { projectId: view.id })) return { project: await buildProjectView(db, me(req).id, view.id) };
+        return { project: view };
+      });
+      api.get<{ Params: { id: string } }>("/projects/:id/history", async (req) => ({ events: await listHistory(db, me(req).id, req.params.id) }));
+
+      // ─── 단계 엔진(F-10, F-18, F-29) ───
+      api.post<{ Params: { id: string } }>("/projects/:id/generate", async (req, reply) => {
+        const { job } = await requestGenerate(db, actorOf(req), req.params.id, req.body);
+        return reply.status(202).send({ project: await buildProjectView(db, me(req).id, req.params.id), job: { id: job.id, status: job.status } });
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/select", async (req) => {
+        const sel = await selectCandidate(db, actorOf(req), req.params.id, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id), selection_id: sel.id };
+      });
+      api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {
+        const job = await resumeJob(db, actorOf(req), req.params.id, req.params.jobId);
+        return reply.status(202).send({ project: await buildProjectView(db, me(req).id, req.params.id), job: { id: job.id, status: job.status } });
+      });
+    },
+    { prefix: `${config.basePath}/api` },
+  );
+
+  return app;
+}

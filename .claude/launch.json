@@ -1,0 +1,8 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "server", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:server"], "port": 8787 },
+    { "name": "worker", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:worker"], "port": 0 },
+    { "name": "web", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:web"], "port": 5173 }
+  ]
+}

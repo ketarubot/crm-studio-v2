@@ -1,0 +1,26 @@
+import { createDb } from "@crm/db";
+import { buildApp } from "./app.js";
+import { configFromEnv } from "./config.js";
+
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl) {
+  console.error("DATABASE_URL이 설정되지 않았습니다.");
+  process.exit(1);
+}
+const handle = createDb(databaseUrl);
+const app = buildApp({
+  db: handle.db,
+  config: configFromEnv(),
+  logError: (err) => console.error("[server]", (err as Error)?.name ?? "Error"),
+});
+const port = Number(process.env.PORT ?? 8787);
+await app.listen({ port, host: "0.0.0.0" });
+console.log(`서버가 ${port}번 포트에서 실행 중입니다.`);
+
+const shutdown = async () => {
+  await app.close();
+  await handle.close();
+  process.exit(0);
+};
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
