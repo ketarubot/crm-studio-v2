@@ -11,6 +11,7 @@ import { loadOwnedProject, withProjectMutation, type ProjectRow } from "./projec
 import { buildProjectView, listHistory, refreshListStatus } from "./projects.js";
 import { loadProjectState, type ProjectState } from "./snapshot.js";
 import { translationStates, type TranslationState } from "./translation-status.js";
+import { assemblyContentHash } from "./scoring.js";
 import type { BlobStore } from "./ports.js";
 
 interface Actor {
@@ -116,8 +117,7 @@ export async function approvalState(db: DbOrTx, blobs: BlobStore, project: Proje
   const scoring = project.scoring as { enabled?: boolean; scope?: string[]; threshold?: number | null };
   const translations = await translationStates(db, project.id, asm, project.targetLocales);
   if (scoring.enabled && scoring.threshold != null && (scoring.scope ?? []).includes("assembly")) {
-    const { model } = await buildEmailModel(db, state, asm, { locale: project.baseLocale, src: exportSrc });
-    const contentHash = canonicalHash(model);
+    const contentHash = await assemblyContentHash(db, state, asm, project.baseLocale);
     const [score] = await db
       .select()
       .from(schema.scores)

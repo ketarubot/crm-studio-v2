@@ -32,6 +32,7 @@ const modelOf = (task: Parameters<typeof modelFor>[1]) => {
 const deps = {
   db: handle.db,
   translator: modelOf("translate"),
+  scorer: modelOf("score"),
   verifier: modelOf("translate_verify"),
   // 제공자가 없으면 몰래 대체하지 않고 실패를 그대로 알립니다(원칙 5). 이미지 제공자는 6단계에서 연결합니다.
   generator: textModel ? new LoopCandidateGenerator(textModel) : unconfiguredGenerator,

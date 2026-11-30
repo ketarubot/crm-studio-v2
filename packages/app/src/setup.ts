@@ -29,7 +29,16 @@ export const UpdateSettingsSchema = z.object({
   source_locale: z.string().optional(),
   base_locale: z.string().optional(),
   target_locales: z.array(z.string()).max(10).optional(),
-  scoring: SettingsSchema.shape.scoring.unwrap().partial().optional(),
+  // 일부만 보내도 나머지 값을 기본값으로 덮어쓰지 않도록 기본값 없는 부분 스키마(보낸 키만 바꿈)
+  scoring: z
+    .object({
+      enabled: z.boolean(),
+      scope: z.array(z.enum(["candidates", "assembly"])),
+      rubric_id: z.string().uuid().nullable(),
+      threshold: z.number().min(0).max(100).nullable(),
+    })
+    .partial()
+    .optional(),
   ...rev,
 });
 

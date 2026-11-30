@@ -14,6 +14,8 @@ export interface JobDeps {
   /** 번역(R-15)과 번역 검증(가능하면 다른 모델) */
   translator?: TextModel | null;
   verifier?: TextModel | null;
+  /** 채점(R-07). 켜 둔 경우 생성 직후 후보마다 자동 채점 */
+  scorer?: TextModel | null;
 }
 
 /** 과금된 AI 호출 기록. 결과를 버리더라도 남도록 별도로 즉시 저장합니다(4.7). */

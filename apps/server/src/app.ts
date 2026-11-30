@@ -21,6 +21,10 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  listRubrics,
+  saveRubric,
+  scoreTarget,
+  scoresView,
   aiRefix,
   confirmTranslation,
   fixSegment,
@@ -124,6 +128,7 @@ export interface AppDeps {
   blobs: BlobStore;
   translator?: TextModel | null;
   verifier?: TextModel | null;
+  scorer?: TextModel | null;
   /** 자유 배치 렌더링·가독성 캡처(Playwright). 없으면 503 */
   rasterizer?: PodRasterizer | null;
   providers?: { text: boolean; vision: boolean; image: boolean };
@@ -351,6 +356,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.get<{ Params: { id: string; sha: string } }>("/projects/:id/assembly-files/:sha", async (req, reply) => {
         const file = await readAssemblyFile(db, deps.blobs, me(req).id, req.params.id, req.params.sha);
         return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(file.bytes);
+      });
+      // 채점(R-07): 채점 기준은 계정 단위
+      api.get("/rubrics", async (req) => listRubrics(db, me(req).id));
+      api.post("/rubrics", async (req) => ({ ...(await saveRubric(db, me(req).id, req.body)), ...(await listRubrics(db, me(req).id)) }));
+      api.get<{ Params: { id: string } }>("/projects/:id/scores", async (req) => scoresView(db, me(req).id, req.params.id));
+      api.post<{ Params: { id: string } }>("/projects/:id/score", async (req) => {
+        const r = await scoreTarget(db, deps.scorer ?? null, deps.blobs, deps.rasterizer ?? null, actorOf(req), req.params.id, req.body);
+        return { ...r, scores: await scoresView(db, me(req).id, req.params.id) };
       });
       // 번역(R-15)
       const localeParams = (req: FastifyRequest) => req.params as { id: string; locale: string };

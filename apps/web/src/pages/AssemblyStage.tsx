@@ -6,6 +6,7 @@ import { Field } from "../components/Field";
 import { StageGuide } from "../components/StageGuide";
 import { useToast } from "../components/Toasts";
 import { local } from "../store";
+import { ScoreBox, useScoreAction, useScores } from "../components/Scoring";
 import type { ProjectView } from "../types";
 
 interface SlotV {
@@ -202,6 +203,7 @@ export function AssemblyStage({ p }: { p: ProjectView }) {
             </select>
           </label>
         </div>
+        {p.settings.scoring.enabled && <AssemblyScore p={p} />}
         {asm.policy_blocking.length > 0 && <p className="notice notice-error">카피 정책 위반 {asm.policy_blocking.length}곳이 남아 있어 최종 승인을 할 수 없습니다.</p>}
         {asm.image_heavy && <p className="notice notice-caution">{asm.image_heavy.message}</p>}
         {asm.free_render_stale.length > 0 && (
@@ -274,6 +276,23 @@ export function AssemblyStage({ p }: { p: ProjectView }) {
         </ul>
       </details>
     </>
+  );
+}
+
+function AssemblyScore({ p }: { p: ProjectView }) {
+  const scores = useScores(p);
+  const act = useScoreAction(p);
+  const locales = [p.settings.base_locale, ...p.settings.target_locales];
+  if (!scores.data?.rubric) return <p className="muted small">채점 기준을 설정에서 고르면 조립본을 채점할 수 있습니다.</p>;
+  return (
+    <div className="assembly-scores">
+      {locales.map((l) => (
+        <div key={l}>
+          <p className="small muted">조립본 점수 ({l})</p>
+          <ScoreBox score={scores.data!.scores.find((s) => s.target_kind === "assembly" && s.locale === l)} onScore={() => act.mutate({ kind: "assembly", locale: l })} busy={act.isPending} />
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -13,6 +13,7 @@ import { AssemblyStage } from "./AssemblyStage";
 import { FinalStage } from "./FinalStage";
 import { TranslationStage } from "./TranslationStage";
 import { StageGuide } from "../components/StageGuide";
+import { RubricPanel } from "../components/Scoring";
 import { StageRail } from "../components/StageRail";
 import { useToast } from "../components/Toasts";
 import { useDirty } from "../dirty";
@@ -167,7 +168,8 @@ function SetupStep({ p }: { p: ProjectView }) {
         <LocaleForm value={locales} onChange={setLocales} />
         <h2 id="sec-score">채점</h2>
         <ScoringForm value={scoring} onChange={setScoring} />
-        <p className="section-note">채점 기준은 계정에 저장되어 프로젝트끼리 함께 씁니다. 기준 편집은 채점 기능과 함께 추가됩니다.</p>
+        {scoring.enabled && <RubricPanel selected={p.settings.scoring.rubric_id} onSelect={(id) => settingsM.mutate({ scoring: { rubric_id: id } })} />}
+        <p className="section-note">채점 기준은 계정에 저장되어 프로젝트끼리 함께 씁니다.</p>
         <div className="actions">
           <button type="button" className="btn btn-primary" disabled={!settingsDirty || settingsM.isPending} onClick={saveSettings}>
             설정 저장

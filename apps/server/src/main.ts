@@ -21,6 +21,7 @@ const modelOf = (task: Parameters<typeof modelFor>[1]) => {
 const app = buildApp({
   db: handle.db,
   translator: modelOf("translate"),
+  scorer: modelOf("score"),
   verifier: modelOf("translate_verify"),
   textModel,
   visionModel,

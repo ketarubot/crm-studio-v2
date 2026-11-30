@@ -159,3 +159,12 @@ describe("예제로 시작(R-05)", () => {
     expect(rubrics).toHaveLength(1);
   });
 });
+
+describe("채점 설정 부분 수정", () => {
+  it("일부 키만 보내면 나머지 채점 설정은 그대로(회귀)", async () => {
+    const t = await withOrderSelected();
+    await updateSettings(db, t.actor, t.project.id, { scoring: { enabled: true, threshold: 75 } });
+    await updateSettings(db, t.actor, t.project.id, { scoring: { scope: ["assembly"] } });
+    expect((await t.view()).settings.scoring).toMatchObject({ enabled: true, threshold: 75, scope: ["assembly"] });
+  });
+});

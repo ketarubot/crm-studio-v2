@@ -14,6 +14,7 @@ import type { GeneratedVariant, GenerationReport } from "../ports.js";
 import { JobSupersededError, assertJobCurrent, completeJob, setProgress, type JobRow } from "../queue.js";
 import { loadProjectState, toEngineSnapshot, type ProjectState } from "../snapshot.js";
 import { refreshListStatus } from "../projects.js";
+import { autoScoreCandidates } from "../scoring.js";
 import { type JobDeps, loadJobProject, lockJobProject, recordAiCalls } from "./common.js";
 
 /** 현재 입력으로 계산한 그 단계의 지문(작업 시작·저장 시 비교용) */
@@ -161,4 +162,10 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
     await completeJob(tx, job, `${STAGE_LABEL[stage]} 후보를 만들었습니다.`);
     await refreshListStatus(tx, locked);
   });
+  // 채점을 켰다면 후보마다 따로 자동 채점(이미지 연출은 이미지가 생긴 뒤 버튼으로)
+  if (stage !== "image" && deps.scorer) {
+    const fresh = await loadJobProject(db, job);
+    const st = await loadProjectState(db, fresh);
+    await autoScoreCandidates({ db, scorer: deps.scorer, blobs: deps.blobs }, fresh, st.generations[stage]?.variants.map((v) => v.id) ?? []);
+  }
 }

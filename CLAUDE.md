@@ -45,7 +45,7 @@ packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜�
                     피드백·라운드·편집·AI 수정 제안(candidates.ts), 업로드 정규화·품질 경고(images.ts, sharp),
                     제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
                     프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts),
-                    경고 확인·최종 승인·ZIP/manifest(approval.ts), 번역 실행·수정·확인(translations.ts), 번역 상태(translation-status.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
+                    경고 확인·최종 승인·ZIP/manifest(approval.ts), 채점 기준·채점(scoring.ts), 번역 실행·수정·확인(translations.ts), 번역 상태(translation-status.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
                     제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
@@ -111,6 +111,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **이메일 HTML은 `@crm/email`의 문자열 템플릿**(React 대신: 결정적 바이트와 의존성 최소화). 미리보기는 Shadow DOM, 모바일 규칙은 `.m375` 범위 CSS로 같은 마크업에 적용. 자유 배치 POD는 Playwright로 2배 렌더링해 `pod_renders`에 해시로 고정하고, 입력 해시가 같으면 다시 렌더링하지 않는다. 헤드리스 렌더링 입력은 data URL만 쓰고 네트워크 요청은 막는다.
 - **최종 승인(R-14, F-34, F-35)**: 경고(검사 fail·error/결과 없음, 가독성, 점수선 미달, 번역 미해결)는 `warning_hash`가 지금 계산한 값과 같은 확인 기록이 있어야 통과. 카피 정책 위반·이미지 없음·파일 해시 불일치·자유 배치 alt/렌더 누락·번역 미확인은 확인으로 넘길 수 없는 막는 항목. 승인 때 언어별 내보내기 HTML(상대 경로 `images/<sha>.<ext>`)의 sha256을 저장하고, ZIP을 만들 때 다시 계산해 다르면 409.
 - **번역(R-15)**: 구간 = 조립 카피(spec·legal 포함)·메일 제목·자유 배치 alt. 번역과 검증은 다른 프롬프트(모델은 `modelFor`: translate→text, translate_verify→vision→text 순서로 같은 제공자 안에서 대체). AI 재수정 3회 상한. 조립 원문이 바뀐 구간은 stale로 보고 언어 확인을 무효로 판정. 남은 문제는 `translation:{locale}:{segmentId}` 확인 기록이 있어야 언어 확인 가능. 원문≠베이스 언어 사전 번역(R-02, A7)은 아직 없다(언어 기능 후순위).
+- **채점(R-07)**: 채점 기준은 계정 단위, 고치면 새 버전(불변 `rubric_versions`). 후보는 후보마다 따로 호출(순서 편향 방지), 켜 둔 경우 order·copy 생성 직후 자동 채점(실패해도 생성 결과 유지). 점수는 기준 버전·기준 내용 해시·내용 해시·모델을 남기고, 하나라도 바뀌면 "이전 버전 기준". 조립본 내용 해시는 `assemblyContentHash` 하나로 계산(승인 점수선 비교와 같음). 점수는 재생성을 시작하지 않는다.
+- 설정 수정 API는 보낸 키만 바꾼다(부분 스키마에 기본값을 두지 않음).
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
 - 세션: 무작위 32바이트, DB에는 sha256만, 7일, 쿠키 httpOnly + SameSite=Strict + (https면) Secure, 경로는 BASE_PATH. 비밀번호는 scrypt, 로그인 실패 문구는 하나("로그인 정보가 올바르지 않습니다."). 레이트 리밋은 IP·아이디별.
@@ -128,7 +130,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 7. 조립: 화면 구성·Shadow DOM 미리보기·600/375 축소 뷰포트(R-09), HTML 생성(F-30), 전면 수정(R-10), 그리드·오버레이(R-11a, R-12), 가독성 계산·AI 검사(R-13), 자유 배치(R-11b)
 - [x] 8. 승인·내보내기: 경고 확인·최종 승인 1회(R-14 + F-34), ZIP·manifest(F-35), 최종 승인 화면(옆 칼럼 고정 패널)
 - [x] 9. 번역: 번역 작업·결정적 검사·AI 검증·구간 수정·AI 재수정·언어별 확인, 언어별 자유 배치 렌더링, 미리보기 언어 선택, 언어별 HTML 내보내기
-- [ ] 10~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
+- [x] 10. 채점: 채점 기준(프리셋 복사·버전), 후보·조립본 채점, 자동 채점, 이전 버전 표시, 점수선 경고, 낮은 기준을 피드백으로
+- [ ] 11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

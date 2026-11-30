@@ -10,6 +10,7 @@ import { useToast } from "../components/Toasts";
 import { useDirty } from "../dirty";
 import { ACTIVE_JOB } from "../hooks";
 import { ImageCandidateContent, PromptGate, StaleBanner, galleryCount, useImageDetails } from "./ImageParts";
+import { ScoreBox, useScoreAction, useScores, type ScoreV } from "../components/Scoring";
 import { local } from "../store";
 import type { ProjectView, RoundView, StageView, VariantView } from "../types";
 
@@ -70,6 +71,8 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
   const elapsed = useElapsed(job?.started_at ?? job?.created_at, running);
   const est = p.estimate.stages.find((s) => s.stage === stage)!;
   const details = useImageDetails(p);
+  const scores = useScores(p);
+  const scoreAction = useScoreAction(p);
   const gallery = stage === "image" ? galleryCount(p) : null;
 
   // 작업이 끝나면 총 소요 시간을 붙인 알림(F-40)
@@ -221,6 +224,9 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
                 rememberReviewer={() => local.setReviewer(reviewer.trim())}
                 details={details.data}
                 busy={running}
+                score={scores.data?.scores.find((x) => x.variant_id === v.id)}
+                onScore={scores.data?.enabled && scores.data.rubric ? () => scoreAction.mutate({ kind: "candidate", variant_id: v.id }) : undefined}
+                scoreBusy={scoreAction.isPending}
               />
             ))}
           </div>
@@ -353,6 +359,9 @@ function CandidateColumn({
   rememberReviewer,
   details,
   busy,
+  score,
+  onScore,
+  scoreBusy,
 }: {
   p: ProjectView;
   stage: TextStage;
@@ -365,6 +374,9 @@ function CandidateColumn({
   rememberReviewer: () => void;
   details?: Parameters<typeof ImageCandidateContent>[0]["details"];
   busy?: boolean;
+  score?: ScoreV;
+  onScore?: () => void;
+  scoreBusy?: boolean;
 }) {
   const selected = st.selection?.variant_id === v.id;
   const [editing, setEditing] = useState(false);
@@ -403,6 +415,7 @@ function CandidateColumn({
       <p className="candidate-reason">
         <span className="muted">제안 이유</span> {v.reason}
       </p>
+      {(score || onScore) && <ScoreBox score={score} onScore={onScore} busy={scoreBusy} onImportLow={(text) => onFb({ ...fb, verdict: fb.verdict || "revise", change: [fb.change, text].filter(Boolean).join("\n") })} />}
 
       {stage !== "image" &&
         (editing ? (
