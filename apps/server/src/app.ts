@@ -21,6 +21,11 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  aiRefix,
+  confirmTranslation,
+  fixSegment,
+  requestTranslation,
+  translationView,
   acknowledgeWarning,
   approvalView,
   buildManifest,
@@ -117,6 +122,8 @@ export interface AppDeps {
   visionModel?: TextModel | null;
   /** 레퍼런스 파일 저장소 */
   blobs: BlobStore;
+  translator?: TextModel | null;
+  verifier?: TextModel | null;
   /** 자유 배치 렌더링·가독성 캡처(Playwright). 없으면 503 */
   rasterizer?: PodRasterizer | null;
   providers?: { text: boolean; vision: boolean; image: boolean };
@@ -331,7 +338,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         assemblyPreview(db, me(req).id, req.params.id, srcFor(req.params.id), req.query.locale),
       );
       api.post<{ Params: { id: string } }>("/projects/:id/assembly/render-free", async (req) => {
-        const r = await renderFreePods(db, deps.blobs, deps.rasterizer ?? null, actorOf(req), req.params.id);
+        const locale = (req.body as { locale?: string } | undefined)?.locale;
+        const r = await renderFreePods(db, deps.blobs, deps.rasterizer ?? null, actorOf(req), req.params.id, locale ? { locale } : {});
         return { ...r, assembly: await assemblyView(db, me(req).id, req.params.id) };
       });
       api.post<{ Params: { id: string } }>("/projects/:id/assembly/check", async (req) => {
@@ -343,6 +351,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.get<{ Params: { id: string; sha: string } }>("/projects/:id/assembly-files/:sha", async (req, reply) => {
         const file = await readAssemblyFile(db, deps.blobs, me(req).id, req.params.id, req.params.sha);
         return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(file.bytes);
+      });
+      // 번역(R-15)
+      const localeParams = (req: FastifyRequest) => req.params as { id: string; locale: string };
+      api.get<{ Params: { id: string } }>("/projects/:id/translations", async (req) => translationView(db, me(req).id, req.params.id));
+      api.post("/projects/:id/translations/:locale/run", async (req, reply) => {
+        const { id, locale } = localeParams(req);
+        const job = await requestTranslation(db, actorOf(req), id, locale, req.body);
+        return reply.status(202).send({ project: await buildProjectView(db, me(req).id, id), job: { id: job.id, status: job.status } });
+      });
+      api.post("/projects/:id/translations/:locale/segment", async (req) => {
+        const { id, locale } = localeParams(req);
+        return { ...(await fixSegment(db, actorOf(req), id, locale, req.body)), project: await buildProjectView(db, me(req).id, id) };
+      });
+      api.post("/projects/:id/translations/:locale/refix", async (req) => {
+        const { id, locale } = localeParams(req);
+        return { ...(await aiRefix(db, deps.translator ?? null, deps.verifier ?? null, actorOf(req), id, locale, req.body)), project: await buildProjectView(db, me(req).id, id) };
+      });
+      api.post("/projects/:id/translations/:locale/confirm", async (req) => {
+        const { id, locale } = localeParams(req);
+        await confirmTranslation(db, deps.blobs, actorOf(req), id, locale, req.body);
+        return { project: await buildProjectView(db, me(req).id, id) };
       });
       // 경고 확인·최종 승인·내보내기(R-14, F-34, F-35)
       api.get<{ Params: { id: string } }>("/projects/:id/approval", async (req) => approvalView(db, deps.blobs, me(req).id, req.params.id));

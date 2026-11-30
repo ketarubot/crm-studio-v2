@@ -39,6 +39,23 @@ export function providerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Pro
   return { openai: apiKey ? { apiKey, baseUrl } : null, models, gemini: gKey && gModel ? { apiKey: gKey, model: gModel } : null };
 }
 
+/**
+ * 작업별 모델 이름: 지정하지 않으면 같은 제공자의 다른 작업 모델을 씁니다(명시한 대체 순서, 제공자는 바꾸지 않음).
+ * 번역 검증은 가능하면 번역과 다른 모델(R-15).
+ */
+export function modelFor(cfg: ProviderConfig, task: ModelTask): string | null {
+  const order: Record<ModelTask, ModelTask[]> = {
+    text: ["text"],
+    vision: ["vision"],
+    score: ["score", "vision", "text"],
+    translate: ["translate", "text"],
+    translate_verify: ["translate_verify", "vision", "text"],
+    embedding: ["embedding"],
+  };
+  for (const t of order[task]) if (cfg.models[t]) return cfg.models[t]!;
+  return null;
+}
+
 /** 화면에 보낼 설정 여부(값은 보내지 않음) */
 export function providerStatus(cfg: ProviderConfig) {
   const has = (t: ModelTask) => !!cfg.openai && !!cfg.models[t];

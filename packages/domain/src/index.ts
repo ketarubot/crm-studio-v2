@@ -16,3 +16,4 @@ export * from "./generation.js";
 export * from "./features.js";
 export * from "./image-check.js";
 export * from "./readability.js";
+export * from "./translation.js";

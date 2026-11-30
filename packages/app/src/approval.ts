@@ -5,7 +5,7 @@ import { schema, type Db, type DbOrTx } from "@crm/db";
 import { ACK_REF, MSG, STAGE_LABEL, canonicalHash, sha256Hex, type Stage } from "@crm/domain";
 import { renderEmail } from "@crm/email";
 import { appendAudit } from "./audit.js";
-import { assemblyView, buildEmailModel, currentAssembly, type AssemblyRow } from "./assembly.js";
+import { assemblyView, buildEmailModel, currentAssembly, freeRenderStale, type AssemblyRow } from "./assembly.js";
 import { AppError, badRequest, conflict } from "./errors.js";
 import { loadOwnedProject, withProjectMutation, type ProjectRow } from "./project-tx.js";
 import { buildProjectView, listHistory, refreshListStatus } from "./projects.js";
@@ -151,6 +151,10 @@ export async function approvalState(db: DbOrTx, blobs: BlobStore, project: Proje
     if (!(p.altText ?? "").trim()) blockers.push(`${podLabel(p.podId)}: 자유 배치 POD의 대체 텍스트가 없습니다.`);
   }
   for (const id of view?.free_render_stale ?? []) blockers.push(`${podLabel(id)}: 자유 배치 POD를 다시 렌더링해야 합니다.`);
+  for (const t of translations.filter((x) => x.texts)) {
+    for (const id of await freeRenderStale(db, state, asm, t.locale, t.texts!)) blockers.push(`${podLabel(id)} (${t.locale}): 자유 배치 POD를 언어별로 렌더링해야 합니다.`);
+    for (const p of pods.filter((x) => x.mode === "free")) if (!(t.texts![`${p.podId}/$alt`] ?? "").trim()) blockers.push(`${podLabel(p.podId)} (${t.locale}): 대체 텍스트 번역이 없습니다.`);
+  }
   for (const w of warnings.filter((x) => !x.acknowledged)) blockers.push(`${w.label}: 경고를 확인해야 합니다.`);
   return { state, asm, warnings, blockers, translations };
 }

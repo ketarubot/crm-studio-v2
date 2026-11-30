@@ -2,6 +2,7 @@ import { MSG } from "@crm/domain";
 import { JobFailure, runGenerateJob } from "./handlers/generate.js";
 import { runCheckImageJob, runRegenerateImageJob, runRenderJob } from "./handlers/render.js";
 import type { JobDeps } from "./handlers/common.js";
+import { runTranslateJob } from "./translations.js";
 import { JobSupersededError, claimNextJob, extendLease, failJob, type JobRow } from "./queue.js";
 
 export type { JobDeps };
@@ -11,6 +12,7 @@ const HANDLERS: Record<string, (deps: JobDeps, job: JobRow) => Promise<void>> = 
   render: runRenderJob,
   check_image: runCheckImageJob,
   regenerate_image: runRegenerateImageJob,
+  translate: runTranslateJob,
 };
 
 export interface RunnerOptions {

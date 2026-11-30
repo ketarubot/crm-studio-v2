@@ -26,3 +26,4 @@ export * from "./assembly.js";
 export { PlaywrightRasterizer } from "./providers/playwright.js";
 export * from "./translation-status.js";
 export * from "./approval.js";
+export * from "./translations.js";

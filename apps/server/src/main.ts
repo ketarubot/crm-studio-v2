@@ -1,5 +1,5 @@
 import { createDb } from "@crm/db";
-import { LocalBlobStore, OpenAiTextModel, PlaywrightRasterizer, resolveDataDir, providerConfigFromEnv, providerStatus } from "@crm/app";
+import { LocalBlobStore, OpenAiTextModel, PlaywrightRasterizer, modelFor, resolveDataDir, providerConfigFromEnv, providerStatus } from "@crm/app";
 import { buildApp } from "./app.js";
 import { configFromEnv } from "./config.js";
 
@@ -14,8 +14,14 @@ const textModel =
   providers.openai && providers.models.text ? new OpenAiTextModel({ ...providers.openai, model: providers.models.text }) : null;
 const visionModel =
   providers.openai && providers.models.vision ? new OpenAiTextModel({ ...providers.openai, model: providers.models.vision }) : null;
+const modelOf = (task: Parameters<typeof modelFor>[1]) => {
+  const m = modelFor(providers, task);
+  return providers.openai && m ? new OpenAiTextModel({ ...providers.openai, model: m }) : null;
+};
 const app = buildApp({
   db: handle.db,
+  translator: modelOf("translate"),
+  verifier: modelOf("translate_verify"),
   textModel,
   visionModel,
   blobs: new LocalBlobStore(resolveDataDir(process.env.BLOB_DIR ?? ".data/blobs")),

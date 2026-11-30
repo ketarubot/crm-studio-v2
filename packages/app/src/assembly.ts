@@ -26,6 +26,7 @@ import { refreshListStatus } from "./projects.js";
 import { enqueueJob } from "./queue.js";
 import { imageGateProblems, loadProjectState, type ProjectState } from "./snapshot.js";
 import { ProviderError, type AiCallRecord, type BlobStore, type PodRasterizer, type TextModel } from "./ports.js";
+import { translationStates } from "./translation-status.js";
 
 interface Actor {
   ownerId: string;
@@ -615,6 +616,11 @@ export async function renderFreePods(db: Db, blobs: BlobStore, rasterizer: PodRa
   const state = await loadProjectState(db, project);
   const { pods, slots } = await loadParts(db, asm);
   const locale = opts.locale ?? project.baseLocale;
+  if (locale !== project.baseLocale && !opts.texts) {
+    const [st] = await translationStates(db, project.id, asm, [locale]);
+    if (!st?.texts) throw badRequest(`${locale} 번역이 없습니다.`);
+    opts = { ...opts, texts: st.texts };
+  }
   const free = pods.filter((p) => p.mode === "free");
   if (!free.length) return { rendered: 0 };
   if (!rasterizer) throw new AppError(503, "자유 배치 렌더러가 준비되지 않았습니다.", "not_configured");
@@ -650,7 +656,9 @@ export async function assemblyPreview(db: Db, ownerId: string, projectId: string
   const asm = await currentAssembly(db, project.id);
   if (!asm) throw notFound("조립본이 없습니다.");
   const state = await loadProjectState(db, project);
-  const { model } = await buildEmailModel(db, state, asm, { locale: locale ?? project.baseLocale, src, ...(texts ? { texts } : {}) });
+  const loc = locale && (locale === project.baseLocale || project.targetLocales.includes(locale)) ? locale : project.baseLocale;
+  if (loc !== project.baseLocale && !texts) texts = (await translationStates(db, project.id, asm, [loc]))[0]?.texts ?? undefined;
+  const { model } = await buildEmailModel(db, state, asm, { locale: loc, src, ...(texts ? { texts } : {}) });
   const o = { target: "preview" as const };
   return {
     subject: model.subject,
@@ -899,3 +907,15 @@ export async function readAssemblyFile(db: Db, blobs: BlobStore, ownerId: string
   return { bytes: b.data, mime: b.mime };
 }
 
+
+/** 언어별로 렌더링이 없는(또는 입력이 바뀐) 자유 배치 POD */
+export async function freeRenderStale(db: DbOrTx, state: ProjectState, asm: AssemblyRow, locale: string, texts?: Record<string, string>): Promise<string[]> {
+  const { pods, slots } = await loadParts(db, asm);
+  const renders = await db.select().from(schema.podRenders).where(and(eq(schema.podRenders.assemblyId, asm.id), eq(schema.podRenders.locale, locale)));
+  const out: string[] = [];
+  for (const p of pods.filter((x) => x.mode === "free")) {
+    const hash = await freeInputHash(db, state, asm, p, slots, texts ? { texts } : {});
+    if (!renders.some((r) => r.podId === p.podId && r.inputHash === hash)) out.push(p.podId);
+  }
+  return out;
+}

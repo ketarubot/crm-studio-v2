@@ -72,9 +72,9 @@ interface Preview {
 
 const roleLabel = (r: string | null) => COPY_ROLES.find((x) => x.key === r)?.label ?? (r === "product" ? "제품 이미지" : r === "scene" ? "장면 이미지" : r === "graphic" ? "그래픽" : (r ?? ""));
 
-function useAssembly(p: ProjectView) {
+function useAssembly(p: ProjectView, locale: string) {
   const a = useQuery({ queryKey: ["assembly", p.id, p.revision], queryFn: () => api.get<{ assembly: AssemblyV | null }>(`/projects/${p.id}/assembly`).then((r) => r.assembly) });
-  const pv = useQuery({ queryKey: ["assembly-preview", p.id, p.revision], queryFn: () => api.get<Preview>(`/projects/${p.id}/assembly/preview`), enabled: !!a.data });
+  const pv = useQuery({ queryKey: ["assembly-preview", p.id, p.revision, locale], queryFn: () => api.get<Preview>(`/projects/${p.id}/assembly/preview?locale=${encodeURIComponent(locale)}`), enabled: !!a.data });
   return { a, pv };
 }
 
@@ -130,7 +130,8 @@ function useFitScale(max: number) {
 }
 
 export function AssemblyStage({ p }: { p: ProjectView }) {
-  const { a, pv } = useAssembly(p);
+  const [locale, setLocale] = useState(p.settings.base_locale);
+  const { a, pv } = useAssembly(p, locale);
   const edit = useEdit(p);
   const toast = useToast();
   const qc = useQueryClient();
@@ -216,6 +217,19 @@ export function AssemblyStage({ p }: { p: ProjectView }) {
       {preview && (
         <details className="full-preview" open>
           <summary>전체 미리보기 (600px · 375px)</summary>
+          {p.settings.target_locales.length > 0 && (
+            <label className="inline-select">
+              <span className="muted">언어</span>
+              <select value={locale} onChange={(e) => setLocale(e.target.value)}>
+                {[p.settings.base_locale, ...p.settings.target_locales].map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {preview && <p className="small">메일 제목: {preview.subject}</p>}
           <div className="preview-pair" ref={fit.ref}>
             <figure>
               <figcaption>600px</figcaption>

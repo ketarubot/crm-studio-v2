@@ -34,6 +34,9 @@ export async function translationStates(db: DbOrTx, projectId: string, asm: Asse
       continue;
     }
     const segs = await db.select().from(schema.translationSegments).where(eq(schema.translationSegments.translationId, tr.id));
+    // 조립 원문이 바뀐 구간은 stale(B5)
+    const current = await currentSources(db, asm!);
+    for (const sg of segs) if (current[sg.slotKey] !== undefined && current[sg.slotKey] !== sg.sourceText) sg.status = "stale";
     const [conf] = await db
       .select()
       .from(schema.translationConfirmations)
@@ -52,5 +55,15 @@ export async function translationStates(db: DbOrTx, projectId: string, asm: Asse
         .map((s) => ({ segmentId: s.id, slotKey: s.slotKey, issues: [...((s.deterministicIssues as unknown[]) ?? []), ...((s.aiIssues as unknown[]) ?? [])] })),
     });
   }
+  return out;
+}
+
+/** 조립본의 현재 원문(번역 대상): 메일 제목, 카피 슬롯, 자유 배치 POD의 alt */
+export async function currentSources(db: DbOrTx, asm: AssemblyRow): Promise<Record<string, string>> {
+  const slots = await db.select().from(schema.assemblySlots).where(and(eq(schema.assemblySlots.assemblyId, asm.id), eq(schema.assemblySlots.kind, "copy")));
+  const pods = await db.select().from(schema.assemblyPods).where(eq(schema.assemblyPods.assemblyId, asm.id));
+  const out: Record<string, string> = {};
+  for (const s of slots) if ((s.text ?? "").trim()) out[s.slotKey] = s.text ?? "";
+  for (const p of pods) if (p.mode === "free" && (p.altText ?? "").trim()) out[`${p.podId}/$alt`] = p.altText ?? "";
   return out;
 }

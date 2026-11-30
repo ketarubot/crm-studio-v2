@@ -7,6 +7,7 @@ import {
   LoopCandidateGenerator,
   OpenAiTextModel,
   drainJobs,
+  modelFor,
   providerConfigFromEnv,
   recoverInterruptedJobs,
   unconfiguredGenerator,
@@ -24,8 +25,14 @@ const handle = createDb(databaseUrl);
 const providers = providerConfigFromEnv();
 const textModel = providers.openai && providers.models.text ? new OpenAiTextModel({ ...providers.openai, model: providers.models.text }) : null;
 if (!textModel) console.log("텍스트 제공자가 설정되지 않았습니다(OPENAI_API_KEY, OPENAI_TEXT_MODEL). 생성 작업은 실패로 기록됩니다.");
+const modelOf = (task: Parameters<typeof modelFor>[1]) => {
+  const m = modelFor(providers, task);
+  return providers.openai && m ? new OpenAiTextModel({ ...providers.openai, model: m }) : null;
+};
 const deps = {
   db: handle.db,
+  translator: modelOf("translate"),
+  verifier: modelOf("translate_verify"),
   // 제공자가 없으면 몰래 대체하지 않고 실패를 그대로 알립니다(원칙 5). 이미지 제공자는 6단계에서 연결합니다.
   generator: textModel ? new LoopCandidateGenerator(textModel) : unconfiguredGenerator,
   renderer: providers.gemini ? new GeminiImageRenderer(providers.gemini) : unconfiguredRenderer,

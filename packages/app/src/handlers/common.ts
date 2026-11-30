@@ -11,6 +11,9 @@ export interface JobDeps {
   blobs: BlobStore;
   /** 이미지 AI 검사용 비전 모델(F-26). 없으면 검사 결과는 error(최종 승인 전 확인 대상) */
   checker?: TextModel | null;
+  /** 번역(R-15)과 번역 검증(가능하면 다른 모델) */
+  translator?: TextModel | null;
+  verifier?: TextModel | null;
 }
 
 /** 과금된 AI 호출 기록. 결과를 버리더라도 남도록 별도로 즉시 저장합니다(4.7). */

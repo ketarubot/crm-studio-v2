@@ -1674,3 +1674,44 @@ label.btn {
     position: static;
   }
 }
+
+/* ───── 번역(9단계) ───── */
+.seg-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+}
+.seg-table th {
+  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--rule);
+}
+.seg-table td {
+  vertical-align: top;
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.seg-table td:first-child {
+  width: 28px;
+}
+.seg-table td:nth-child(2) {
+  width: 42%;
+}
+.seg-issue td:nth-child(3) {
+  box-shadow: inset 3px 0 0 var(--error);
+}
+.seg-stale td:nth-child(3) {
+  box-shadow: inset 3px 0 0 var(--caution);
+}
+@media (max-width: 640px) {
+  .seg-table thead {
+    display: none;
+  }
+  .seg-table tr,
+  .seg-table td {
+    display: block;
+    width: 100% !important;
+  }
+}
