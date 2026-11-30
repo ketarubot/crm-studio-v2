@@ -21,6 +21,14 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  aiReadabilityCheck,
+  assemblyPreview,
+  assemblyView,
+  editAssembly,
+  readAssemblyFile,
+  regenerateAssemblyImage,
+  renderFreePods,
+  suggestAssembly,
   approveRender,
   editImagePrompt,
   imageDetails,
@@ -54,6 +62,7 @@ import {
   type AuthConfig,
   type SessionUser,
   type BlobStore,
+  type PodRasterizer,
   type TextModel,
 } from "@crm/app";
 import type { ServerConfig } from "./config.js";
@@ -103,6 +112,8 @@ export interface AppDeps {
   visionModel?: TextModel | null;
   /** 레퍼런스 파일 저장소 */
   blobs: BlobStore;
+  /** 자유 배치 렌더링·가독성 캡처(Playwright). 없으면 503 */
+  rasterizer?: PodRasterizer | null;
   providers?: { text: boolean; vision: boolean; image: boolean };
   logError?: (err: unknown) => void;
 }
@@ -300,6 +311,33 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.get<{ Params: { id: string; imageId: string } }>("/projects/:id/media/:imageId", async (req, reply) => {
         const file = await readImageFile(db, deps.blobs, me(req).id, req.params.id, req.params.imageId);
         return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(Buffer.from(file.bytes));
+      });
+      // 조립(R-09~R-13)
+      const srcFor = (id: string) => ({
+        image: (imageId: string) => `${config.basePath}/api/projects/${id}/media/${imageId}`,
+        blob: (sha: string) => `${config.basePath}/api/projects/${id}/assembly-files/${sha}`,
+      });
+      api.get<{ Params: { id: string } }>("/projects/:id/assembly", async (req) => ({ assembly: await assemblyView(db, me(req).id, req.params.id) }));
+      api.post<{ Params: { id: string } }>("/projects/:id/assembly", { bodyLimit: config.uploadBodyLimit }, async (req) => {
+        await editAssembly(db, deps.blobs, actorOf(req), req.params.id, req.body);
+        return { project: await buildProjectView(db, me(req).id, req.params.id), assembly: await assemblyView(db, me(req).id, req.params.id) };
+      });
+      api.get<{ Params: { id: string }; Querystring: { locale?: string } }>("/projects/:id/assembly/preview", async (req) =>
+        assemblyPreview(db, me(req).id, req.params.id, srcFor(req.params.id), req.query.locale),
+      );
+      api.post<{ Params: { id: string } }>("/projects/:id/assembly/render-free", async (req) => {
+        const r = await renderFreePods(db, deps.blobs, deps.rasterizer ?? null, actorOf(req), req.params.id);
+        return { ...r, assembly: await assemblyView(db, me(req).id, req.params.id) };
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/assembly/check", async (req) => {
+        const r = await aiReadabilityCheck(db, deps.blobs, deps.visionModel ?? null, deps.rasterizer ?? null, actorOf(req), req.params.id, req.body);
+        return { ...r, assembly: await assemblyView(db, me(req).id, req.params.id) };
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/assembly/suggest", async (req) => suggestAssembly(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
+      api.post<{ Params: { id: string } }>("/projects/:id/assembly/regenerate-image", jobRoute(regenerateAssemblyImage));
+      api.get<{ Params: { id: string; sha: string } }>("/projects/:id/assembly-files/:sha", async (req, reply) => {
+        const file = await readAssemblyFile(db, deps.blobs, me(req).id, req.params.id, req.params.sha);
+        return reply.header("content-type", file.mime).header("cache-control", "private, max-age=3600").send(file.bytes);
       });
       api.post<{ Params: { id: string } }>("/projects/:id/suggest-candidate", async (req) => suggestCandidate(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
       api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {

@@ -116,3 +116,8 @@ export const unconfiguredRenderer: ImageRenderer = {
     throw new ProviderError("not_configured", "AI 제공자가 설정되지 않았습니다.");
   },
 };
+
+/** HTML을 헤드리스 브라우저로 그려 PNG로 만듭니다(자유 배치 POD, 가독성 의미 검사용 캡처) */
+export interface PodRasterizer {
+  rasterize(html: string, width: number, scale: number): Promise<{ png: Uint8Array; width: number; height: number }>;
+}

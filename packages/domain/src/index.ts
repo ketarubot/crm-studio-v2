@@ -15,3 +15,4 @@ export * from "./diversity.js";
 export * from "./generation.js";
 export * from "./features.js";
 export * from "./image-check.js";
+export * from "./readability.js";

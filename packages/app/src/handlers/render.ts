@@ -86,7 +86,14 @@ export async function runCheckImageJob(deps: JobDeps, job: JobRow): Promise<void
 /** 이 이미지만 재생성(F-28): 사유(와 장면 지정)를 붙여 새 버전을 만들고 검사합니다. */
 export async function runRegenerateImageJob(deps: JobDeps, job: JobRow): Promise<void> {
   const { db } = deps;
-  const { image_id, generation_id, reason, template } = job.payload as { image_id: string; generation_id: string; reason: string; template?: string | null };
+  const { image_id, generation_id, reason, template, assembly_id, slot_key } = job.payload as {
+    image_id: string;
+    generation_id: string;
+    reason: string;
+    template?: string | null;
+    assembly_id?: string;
+    slot_key?: string;
+  };
   const project = await loadJobProject(db, job);
   const state = await loadProjectState(db, project);
   const gen = state.generations.image;
@@ -97,7 +104,15 @@ export async function runRegenerateImageJob(deps: JobDeps, job: JobRow): Promise
   await setProgress(db, job, "이미지를 다시 만드는 중입니다.");
   const key = `manual:${image_id}`;
   const [done] = await db.select().from(schema.jobSteps).where(and(eq(schema.jobSteps.jobId, job.id), eq(schema.jobSteps.stepKey, key)));
-  const newId = done?.resultRef ?? (await renderImage(deps, job, state, variant, slot, { stepKey: key, reason, template: template ?? null, autoRegenerations: img?.autoRegenerations ?? 0 }));
+  const newId =
+    done?.resultRef ??
+    (await renderImage(deps, job, state, variant, slot, {
+      stepKey: key,
+      reason,
+      template: template ?? null,
+      autoRegenerations: img?.autoRegenerations ?? 0,
+      ...(assembly_id && slot_key ? { assembly: { id: assembly_id, slotKey: slot_key } } : {}),
+    }));
   await checkImage(deps, job, newId);
-  await finish(deps, job, generation_id, "이미지를 다시 만들고 검사했습니다.");
+  await finish(deps, job, generation_id, assembly_id ? "조립 이미지를 다시 만들고 검사했습니다." : "이미지를 다시 만들고 검사했습니다.");
 }

@@ -9,6 +9,7 @@ import { BriefForm, EstimatePanel, LocaleForm, ScoringForm, type BriefDraft, typ
 import { PodEditor } from "../components/PodEditor";
 import { GenerateStage } from "./GenerateStage";
 import { FeaturesStage } from "./FeaturesStage";
+import { AssemblyStage } from "./AssemblyStage";
 import { StageGuide } from "../components/StageGuide";
 import { StageRail } from "../components/StageRail";
 import { useToast } from "../components/Toasts";
@@ -75,7 +76,8 @@ export function ProjectStepPage() {
         {step === "pods" && <PodsStep p={p} />}
         {(step === "order" || step === "copy" || step === "image") && <GenerateStage key={step} p={p} stage={step} />}
         {step === "features" && <FeaturesStage p={p} />}
-        {!["setup", "pods", "features", "order", "copy", "image"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {step === "assembly" && <AssemblyStage p={p} />}
+        {!["setup", "pods", "features", "order", "copy", "image", "assembly"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
       </main>
     </div>
   );
@@ -260,7 +262,6 @@ function PodsStep({ p }: { p: ProjectView }) {
 // ───────────── 아직 만들지 않은 단계 ─────────────
 
 const LATER: Record<string, string> = {
-  assembly: "조립 화면은 7단계에서 만듭니다.",
   translation: "번역·검증 화면은 9단계에서 만듭니다.",
   final: "경고 확인과 최종 승인 화면은 8단계에서 만듭니다.",
 };

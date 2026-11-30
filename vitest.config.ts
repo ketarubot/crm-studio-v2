@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     projects: [
       {
-        test: { name: "domain", include: ["packages/domain/test/**/*.test.ts"] },
+        test: { name: "domain", include: ["packages/domain/test/**/*.test.ts", "packages/email/test/**/*.test.ts"] },
       },
       {
         test: {

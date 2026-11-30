@@ -36,13 +36,15 @@ packages/domain     순수 함수(DB·네트워크 없음, 화면도 import): �
                     단계 판정(evaluateStages/assertCanGenerate/assertCanSelect), POD 구조, 로케일 정책, 계정 규칙, 한국어 메시지(MSG),
                     프리셋(presets.ts: 페르소나·카테고리·장면 템플릿·채점 기준·예제), 입력 안내(input-help.ts), 예상 호출 수(estimate.ts),
                     정책 검사(policy.ts, F-13), 다양성·순서 탐색(diversity.ts, F-12), 후보 검증·프롬프트·생성 루프(generation.ts, F-11),
-                    제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04), 렌더 프롬프트·이미지 검사(image-check.ts)
+                    제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04), 렌더 프롬프트·이미지 검사(image-check.ts),
+                    겹침·명암비·글씨 크기 계산(readability.ts, R-13)
+packages/email      이메일 HTML 생성(render.ts, 문자열 템플릿·결정적 출력), 자유 배치 마크업(편집기 미리보기와 헤드리스 렌더러가 공유)
 packages/db         Drizzle 스키마(schema.ts), 마이그레이션(0000_init, 0001_guards: 추가만·닫힘 1회 트리거, 앱 역할 권한), 연결
 packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜잭션(withProjectMutation), 상태 스냅샷, 무효화 적용(applyOps),
                     단계 엔진(requestGenerate/selectCandidate/resumeJob), 설정·브리프·POD 구조·예제(setup.ts),
                     피드백·라운드·편집·AI 수정 제안(candidates.ts), 업로드 정규화·품질 경고(images.ts, sharp),
                     제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
-                    프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
+                    프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
                     제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
@@ -104,6 +106,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **동기 AI 호출(필드 제안·특징 채우기·AI 수정 제안)은 잠금 밖에서 부르고, 저장할 때 입력(초안 id, 레퍼런스 키)이 바뀌었으면 409로 거부**한다. 제공자가 없으면 503, 429는 429.
 - **이미지 작업(F-24, F-26~F-29)**: 1장마다 렌더 체크포인트(`render:`/`regen:`/`manual:`)와 검사 체크포인트(`check:`). 검사 fail이면 전체 흐름(mode=full)에서만 1번 자동 재생성. 검사기(비전 모델)가 없거나 호출이 실패하면 `image_reviews.status='error'`(최종 승인 전 확인 대상), 검사 429는 error를 남기고 waiting_retry. 같은 해시·인정 규칙 버전이면 다시 검사하지 않는다.
 - 이미지 제공자는 Gemini API(`GEMINI_API_KEY`, `GEMINI_IMAGE_MODEL`). Vertex 경로는 없다. 상대 경로 `BLOB_DIR`는 `resolveDataDir`로 워크스페이스 루트 기준으로 푼다(서버·워커가 같은 저장소를 보도록).
+- **조립(R-09~R-13)**: 이미지 단계를 고르면 `createAssemblyFromSelections`가 같은 트랜잭션에서 조립본을 만든다. 조립 수정(`editAssembly`의 ops)은 앞 단계를 무효화하지 않고 `assembly_edits`에 before/after를 남긴다. 카피를 고치면 `checkCopy`를 바로 돌려 `assembly_slots.policy_issues`에 저장(저장은 막지 않고 최종 승인을 막음). 조립에서 이미지 재생성은 조립 소유 이미지(`images.assembly_id`).
+- **이메일 HTML은 `@crm/email`의 문자열 템플릿**(React 대신: 결정적 바이트와 의존성 최소화). 미리보기는 Shadow DOM, 모바일 규칙은 `.m375` 범위 CSS로 같은 마크업에 적용. 자유 배치 POD는 Playwright로 2배 렌더링해 `pod_renders`에 해시로 고정하고, 입력 해시가 같으면 다시 렌더링하지 않는다. 헤드리스 렌더링 입력은 data URL만 쓰고 네트워크 요청은 막는다.
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
 - 세션: 무작위 32바이트, DB에는 sha256만, 7일, 쿠키 httpOnly + SameSite=Strict + (https면) Secure, 경로는 BASE_PATH. 비밀번호는 scrypt, 로그인 실패 문구는 하나("로그인 정보가 올바르지 않습니다."). 레이트 리밋은 IP·아이디별.
@@ -118,7 +122,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 4. 텍스트 생성: OpenAI 어댑터, 후보 생성 루프(F-10, F-11), 정책 검사(F-13), 다양성·순서 탐색(F-12), 피드백·라운드(F-15, F-16), 편집·AI 수정 제안(F-17), 순서·카피 화면
 - [x] 5. 제품 입력: 레퍼런스 업로드·정규화·품질 경고(F-19, F-20), POD 연출 레퍼런스(F-21), 특징 필드 제안·채우기·수정·확정과 이미지 게이트(R-04), 제품 특징 화면
 - [x] 6. 이미지 파이프라인: 프롬프트 검수 게이트(F-23), 렌더·체크포인트(F-24, R-08), Gemini 어댑터, AI 검사(F-26), 자동 재생성(F-27), 재검사·개별 재생성(F-28), 429 재개(F-29), 이미지 화면
-- [ ] 7~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
+- [x] 7. 조립: 화면 구성·Shadow DOM 미리보기·600/375 축소 뷰포트(R-09), HTML 생성(F-30), 전면 수정(R-10), 그리드·오버레이(R-11a, R-12), 가독성 계산·AI 검사(R-13), 자유 배치(R-11b)
+- [ ] 8~11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

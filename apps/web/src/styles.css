@@ -1425,3 +1425,191 @@ label.btn {
   max-height: 80vh;
   margin-bottom: 10px;
 }
+
+/* ───── 조립(7단계) ───── */
+.project-main:has(.pod-rows) {
+  max-width: 1280px;
+}
+.assembly-top {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.subject-editor {
+  display: grid;
+  gap: 8px;
+}
+.assembly-tools,
+.panel-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.inline-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+}
+.inline-select select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  max-width: 260px;
+}
+.input-inline {
+  width: auto !important;
+  flex: 1 1 160px;
+  min-height: 32px !important;
+  padding: 4px 8px !important;
+  font-size: var(--fs-sm) !important;
+}
+.full-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.preview-pair {
+  display: flex;
+  gap: 32px;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+.preview-pair figure {
+  margin: 0;
+}
+.preview-pair figcaption {
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+.scaled {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: #f2f3f5;
+}
+.width-toggle {
+  display: flex;
+  border-bottom: 1px solid var(--rule);
+  margin: 24px 0 0;
+}
+/* 넓은 화면: POD 한 줄마다 [조립된 POD | 수정 패널] */
+.pod-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pod-row {
+  display: grid;
+  grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
+  gap: 24px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--rule);
+  align-items: start;
+}
+.pod-row-preview {
+  position: sticky;
+  top: 12px;
+}
+.pod-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.pod-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.slot-edit {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--sheet);
+  border: 1px solid var(--rule-soft);
+  border-radius: var(--radius);
+}
+.slot-edit.is-edited {
+  border-left: 3px solid var(--proof);
+}
+.overlay-box {
+  display: grid;
+  gap: 8px;
+}
+.overlay-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  gap: 4px;
+}
+.ov-cell {
+  width: 28px;
+  height: 20px;
+  border: 1px solid var(--rule);
+  background: var(--sheet);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.ov-cell.on {
+  background: var(--proof);
+  border-color: var(--proof);
+}
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.range-row input[type="number"] {
+  width: 100px;
+}
+.crop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.crop-grid label {
+  display: grid;
+  gap: 2px;
+}
+.layer-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.layer-table th {
+  font-size: 12px;
+  color: var(--ink-3);
+  text-align: left;
+  font-weight: 600;
+}
+.layer-table td {
+  padding: 2px 4px 2px 0;
+}
+.layer-table input {
+  min-height: 30px !important;
+  padding: 2px 6px !important;
+}
+.free-editor {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--paper);
+  border-radius: var(--radius);
+}
+.readability .warn-line {
+  color: var(--caution);
+}
+@media (max-width: 1100px) {
+  .pod-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pod-row-preview {
+    position: static;
+    overflow: hidden;
+  }
+  .preview-pair {
+    flex-direction: column;
+  }
+}

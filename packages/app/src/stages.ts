@@ -3,6 +3,7 @@ import { z } from "zod";
 import { schema, type Db, type Tx } from "@crm/db";
 import { GENERATION_STAGES, MSG, STAGE_LABEL, assertCanGenerate, assertCanSelect, type Stage } from "@crm/domain";
 import { appendAudit } from "./audit.js";
+import { createAssemblyFromSelections } from "./assembly.js";
 import { AppError, badRequest, notFound } from "./errors.js";
 import { invalidate } from "./invalidate.js";
 import { isUuid, withProjectMutation } from "./project-tx.js";
@@ -157,6 +158,8 @@ export async function selectCandidate(db: Db, actor: Actor, projectId: string, r
           invalidated: ops.map((o) => o.op),
         },
       });
+      // 이미지까지 고르면 선택된 순서·카피·이미지로 조립본을 만듭니다(R-10)
+      if (input.stage === "image") await createAssemblyFromSelections(tx, project);
       await refreshListStatus(tx, project);
       return sel!;
     },

@@ -67,7 +67,7 @@ export async function renderImage(
   state: ProjectState,
   variant: Variant,
   slot: FlatSlot,
-  opts: { stepKey: string; reason?: string | null; template?: string | null; autoRegenerations?: number },
+  opts: { stepKey: string; reason?: string | null; template?: string | null; autoRegenerations?: number; assembly?: { id: string; slotKey: string } },
 ): Promise<string> {
   const { db } = deps;
   const spec = (((variant.payload as { slots?: Record<string, SlotSpec> }).slots ?? {})[slot.slot_key] ?? {}) as SlotSpec;
@@ -98,22 +98,29 @@ export async function renderImage(
     const fresh = await loadProjectState(tx, locked);
     const gen = fresh.generations.image;
     if (!gen || gen.dependsOn !== job.inputFingerprint || !gen.variants.some((v) => v.id === variant.id)) throw new JobSupersededError();
+    if (opts.assembly) {
+      const [asm] = await tx.select().from(schema.assemblies).where(and(eq(schema.assemblies.id, opts.assembly.id), isNull(schema.assemblies.resetAt)));
+      if (!asm) throw new JobSupersededError();
+    }
     await tx
       .insert(schema.blobs)
       .values({ sha256: stored.sha256, size: stored.size, mime: out.mime, width: out.width || null, height: out.height || null, storageKey: stored.storageKey })
       .onConflictDoNothing();
     const ids = await recordAiCalls(tx, job, out.calls, { kind: "variant", id: variant.id });
-    const [ver] = await tx.select({ n: max(schema.images.version) }).from(schema.images).where(and(eq(schema.images.variantId, variant.id), eq(schema.images.slotKey, slot.slot_key)));
+    // 조립에서 다시 만든 이미지는 조립 소유(A3): 후보의 이미지 이력과 단계 선택을 건드리지 않음
+    const owner = opts.assembly ? eq(schema.images.assemblyId, opts.assembly.id) : eq(schema.images.variantId, variant.id);
+    const [ver] = await tx.select({ n: max(schema.images.version) }).from(schema.images).where(and(owner, eq(schema.images.slotKey, slot.slot_key)));
     const [prev] = await tx
       .select({ id: schema.images.id })
       .from(schema.images)
-      .where(and(eq(schema.images.variantId, variant.id), eq(schema.images.slotKey, slot.slot_key), isNull(schema.images.supersededAt)));
+      .where(and(owner, eq(schema.images.slotKey, slot.slot_key), isNull(schema.images.supersededAt)));
     const newId = randomUUID();
     if (prev) await tx.update(schema.images).set({ supersededAt: new Date(), supersededBy: newId }).where(eq(schema.images.id, prev.id));
     await tx.insert(schema.images).values({
       id: newId,
       projectId: job.projectId,
-      variantId: variant.id,
+      variantId: opts.assembly ? null : variant.id,
+      assemblyId: opts.assembly?.id ?? null,
       slotKey: slot.slot_key,
       version: (ver?.n ?? 0) + 1,
       status: "done",
@@ -127,6 +134,13 @@ export async function renderImage(
       aiCallId: ids.at(-1) ?? null,
       durationMs: out.calls.at(-1)?.durationMs ?? null,
     });
+    if (opts.assembly) {
+      await tx
+        .update(schema.assemblySlots)
+        .set({ imageId: newId, uploadBlobSha256: null, crop: null, edited: true, updatedAt: new Date() })
+        .where(and(eq(schema.assemblySlots.assemblyId, opts.assembly.id), eq(schema.assemblySlots.slotKey, opts.assembly.slotKey)));
+      await tx.insert(schema.assemblyEdits).values({ projectId: job.projectId, assemblyId: opts.assembly.id, target: opts.assembly.slotKey, field: "image", before: null, after: { regenerated: newId, reason: opts.reason ?? null } });
+    }
     await tx.insert(schema.jobSteps).values({ jobId: job.id, projectId: job.projectId, stepKey: opts.stepKey, status: "done", resultRef: newId });
     return newId;
   });
@@ -136,7 +150,7 @@ export async function renderImage(
 export async function checkImage(deps: JobDeps, job: JobRow, imageId: string): Promise<{ status: string; reviewId: string; items: ReturnType<typeof buildCheckItems>; checks: Record<string, { status: string; evidence: string }> }> {
   const { db } = deps;
   const [img] = await db.select().from(schema.images).where(eq(schema.images.id, imageId));
-  if (!img?.blobSha256 || !img.variantId) throw new JobFailure("failed", "검사할 이미지가 없습니다.", "no_image");
+  if (!img?.blobSha256) throw new JobFailure("failed", "검사할 이미지가 없습니다.", "no_image");
   const [existing] = await db
     .select()
     .from(schema.imageReviews)
