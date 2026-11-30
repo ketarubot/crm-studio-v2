@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { schema, type Db } from "@crm/db";
-import { canonicalHash, type Stage } from "@crm/domain";
+import { canonicalHash, sceneTemplatesFor, type Stage } from "@crm/domain";
 import {
   LocalBlobStore,
   ProviderError,
@@ -99,11 +99,20 @@ export class FakeGenerator implements CandidateGenerator {
     }
     if (input.stage === "copy") {
       const slots: Record<string, string> = {};
-      for (const s of input.slots) if (s.kind === "copy" && s.role !== "spec" && s.role !== "legal" && s.source_text) slots[s.slot_key] = `${s.source_text} (${i + 1})`;
-      return { ...base, payload: { subject: `메일 제목 ${i + 1}`, slots } };
+      // 정책을 지키는 합성 카피: 원문 단어 순서만 돌려 길이·수치를 그대로 유지
+      for (const s of input.slots)
+        if (s.kind === "copy" && s.role !== "spec" && s.role !== "legal" && s.source_text) {
+          const w = s.source_text.split(" ");
+          slots[s.slot_key] = [...w.slice(i % w.length), ...w.slice(0, i % w.length)].join(" ");
+        }
+      return { ...base, payload: { subject: `메일 제목 ${["가", "나", "다"][i]}`, slots } };
     }
     const slots: Record<string, unknown> = {};
-    for (const s of input.slots) if (s.kind === "image") slots[s.slot_key] = { prompt: `장면 ${i + 1} ${s.slot_key}`, scene_spec: { template: "product_view" } };
+    for (const s of input.slots)
+      if (s.kind === "image") {
+        const cat = s.purpose === "graphic" ? null : (input.products.find((p) => s.product_keys.includes(p.key))?.category ?? null);
+        slots[s.slot_key] = { prompt: `장면 ${["가", "나", "다"][i]} ${s.slot_key}`, scene_spec: { template: sceneTemplatesFor(cat)[0] } };
+      }
     return { ...base, payload: { slots } };
   }
 }

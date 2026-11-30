@@ -34,18 +34,21 @@ pnpm db:generate      # schema.ts 변경 후 SQL 마이그레이션 생성 (driz
 ```
 packages/domain     순수 함수(DB·네트워크 없음, 화면도 import): 정규화 해시, 단계 정의, 지문, 무효화 매트릭스(planInvalidation),
                     단계 판정(evaluateStages/assertCanGenerate/assertCanSelect), POD 구조, 로케일 정책, 계정 규칙, 한국어 메시지(MSG),
-                    프리셋(presets.ts: 페르소나·카테고리·채점 기준·예제 프로젝트), 입력 안내(input-help.ts), 예상 호출 수(estimate.ts)
+                    프리셋(presets.ts: 페르소나·카테고리·장면 템플릿·채점 기준·예제), 입력 안내(input-help.ts), 예상 호출 수(estimate.ts),
+                    정책 검사(policy.ts, F-13), 다양성·순서 탐색(diversity.ts, F-12), 후보 검증·프롬프트·생성 루프(generation.ts, F-11)
 packages/db         Drizzle 스키마(schema.ts), 마이그레이션(0000_init, 0001_guards: 추가만·닫힘 1회 트리거, 앱 역할 권한), 연결
 packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜잭션(withProjectMutation), 상태 스냅샷, 무효화 적용(applyOps),
                     단계 엔진(requestGenerate/selectCandidate/resumeJob), 설정·브리프·POD 구조·예제(setup.ts),
-                    작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts)
+                    피드백·라운드·편집·AI 수정 제안(candidates.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
+                    제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
 apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id/$step) + Query(서버 상태, 작업 중 1초 폴링)
 ```
 
 - 의존 방향: `server/worker → app → db, domain`. `domain`은 아무것도 import하지 않는다(브라우저에서도 쓸 수 있게 유지).
-- AI 제공자는 `ports.ts`의 인터페이스(CandidateGenerator, ImageRenderer, BlobStore …)로만 쓴다. 실제 어댑터는 아직 없고 `unconfigured*`가 실패를 그대로 알린다.
+- AI 제공자는 `ports.ts`의 인터페이스(TextModel, CandidateGenerator, ImageRenderer, BlobStore …)로만 쓴다. 텍스트는 `OpenAiTextModel`(Responses API 구조화 출력), 이미지 어댑터는 아직 없다(`unconfiguredRenderer`).
+- 모델 이름은 환경 변수(`OPENAI_TEXT_MODEL` 등, `.env.example`)로만 정하고 `providers/models.ts` 한 곳에서 읽는다. 키나 모델이 없으면 "AI 제공자가 설정되지 않았습니다."로 실패한다. 앱 코드에 가짜·샘플 제공자를 넣지 않는다(원칙 5). 화면 확인은 테스트용 스크립트 모델로 대기 작업을 처리해서 한다.
 - 화면은 서버가 계산한 판정(`stages`, `estimate`)만 보여 주고 규칙을 다시 구현하지 않는다. 입력 안내 문구는 `FIELD_HELP`를 쓴다.
 - 화면 규칙: 스크롤 영역 안에 스크롤 영역을 두지 않는다(textarea는 `field-sizing: content`). 좁은 화면에서 단계 레일은 접히는 목록. 결과를 이력으로 보내는 저장은 확인 대화상자를 먼저 띄운다. 일반 알림 6초, 오류 알림은 닫을 때까지.
 - 디자인 토큰은 `apps/web/src/styles.css`의 `:root`(종이색·잉크·교정 파랑). 단계 레일만 강조하고 나머지는 차분하게 둔다.
@@ -89,6 +92,9 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **이미지는 1장 = 트랜잭션 1개**(이미지 행 + `job_steps` + `ai_calls`). 재개하면 끝난 단계는 건너뛴다. 새 이미지는 version+1, 이전 행은 `superseded_at/by`로 닫는다(닫기 전에 새 id를 먼저 만든다).
 - **시각 비교는 DB 시계(`now()`)로 한다**(작업 `run_after`·임대 만료, 레이트 리밋 창). 앱 서버와 DB(Docker) 시계가 어긋나면 판정이 흔들린다.
 - **원문·베이스 언어 변경은 구조 변경처럼 모든 생성 단계를 무효화한다**(사용자 결정 2026-11-30). 대상 언어 변경은 9장대로 번역·final만.
+- **후보 생성 루프(F-11)**: 후보마다 독립 호출, 최대 3라운드(검증 실패만 → 중복이면 나중 것 → 다양성 초과 쌍에 가장 많이 나온 1개). 루프가 다시 부른 후보의 이전 호출은 `ai_calls.outcome='invalid'`로 남긴다. order는 순서 탐색(searchOrders)의 허용 순서 목록에서 고른다.
+- **카피 `max_length` 기본값은 원문 길이**(로케일 정책: 한국어는 공백 제외). spec·legal·원문 없는 슬롯은 생성·단계 안 편집 대상이 아니다.
+- **화면의 실시간 정책 힌트는 domain의 `checkCopy`를 그대로 쓰되, 저장 판정은 서버가 한다.**
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
 - 세션: 무작위 32바이트, DB에는 sha256만, 7일, 쿠키 httpOnly + SameSite=Strict + (https면) Secure, 경로는 BASE_PATH. 비밀번호는 scrypt, 로그인 실패 문구는 하나("로그인 정보가 올바르지 않습니다."). 레이트 리밋은 IP·아이디별.
@@ -100,7 +106,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 2. 단계 엔진 뼈대: 의존성 지문, 무효화(9장), 라운드 보관, 선택(F-18), 작업 큐·재시작 복구, 이미지 체크포인트
 - [x] 3. 설정과 자료 입력: 언어·채점 설정, 브리프·POD 구조 편집과 예상 호출 수, 예제로 시작, 입력 안내, 웹 화면 뼈대(인증·목록·단계 레일)
 - [ ] 3b. 캡처 추출(F-08), URL 수집(R-03) — 12장에 따라 뒤로 미룸
-- [ ] 4~11. 텍스트 생성, 제품 입력, 이미지 파이프라인, 조립, 승인·내보내기, 번역, 채점, 보조·운영
+- [x] 4. 텍스트 생성: OpenAI 어댑터, 후보 생성 루프(F-10, F-11), 정책 검사(F-13), 다양성·순서 탐색(F-12), 피드백·라운드(F-15, F-16), 편집·AI 수정 제안(F-17), 순서·카피 화면
+- [ ] 5~11. 제품 입력, 이미지 파이프라인, 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

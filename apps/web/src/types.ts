@@ -9,8 +9,45 @@ export interface StageView {
   stage: Stage;
   status: "locked" | "skipped" | "ready" | "generating" | "designed" | "failed" | "waiting_retry" | "expired" | "awaiting_selection" | "selected";
   message: string | null;
-  generation: { id: string; round: number; status: string; variants: { id: string; title: string }[] } | null;
+  generation: {
+    id: string;
+    round: number;
+    status: string;
+    created_at: string;
+    completed_at: string | null;
+    variants: VariantView[];
+  } | null;
   selection: { id: string; variant_id: string; reviewer: string; note: string; auto: boolean; at: string } | null;
+}
+
+export interface VariantView {
+  id: string;
+  position: number;
+  title: string;
+  strategy: string;
+  reason: string;
+  payload: Record<string, unknown>;
+  edited_from_id: string | null;
+}
+
+export interface RoundView {
+  id: string;
+  round: number;
+  status: string;
+  current: boolean;
+  archived_at: string | null;
+  archived_reason: string | null;
+  created_at: string;
+  completed_at: string | null;
+  timing: { duration_ms?: number; calls?: number; rounds?: number } | null;
+  diversity: { metric: string; threshold: number; pairs: { a: number; b: number; similarity: number }[]; max_similarity: number; passed: boolean; constraint_limited: boolean; note: string | null } | null;
+  call_count: number;
+  failed_call_count: number;
+  used_previous_feedback: boolean;
+  generation_feedback: string | null;
+  auto: boolean;
+  feedback_count: number;
+  variants: (VariantView & { replaced_at: string | null; feedback: { id: string; verdict: string; keep: string | null; change: string | null; avoid: string | null; reviewer: string; at: string }[] })[];
 }
 
 export interface ProjectView {
@@ -35,7 +72,18 @@ export interface ProjectView {
   sources: { kind: string; url: string | null; at: string }[];
   stages: StageView[];
   rounds: { id: string; stage: string; round: number; archived_at: string }[];
-  job: { id: string; kind: string; stage: string | null; status: string; message: string | null; error: string | null } | null;
+  job: {
+    id: string;
+    kind: string;
+    stage: string | null;
+    status: string;
+    message: string | null;
+    error: string | null;
+    progress: { done: number; total: number } | null;
+    created_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+  } | null;
 }
 
 export interface ProjectListItem {

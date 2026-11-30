@@ -1,4 +1,5 @@
 import { createDb } from "@crm/db";
+import { OpenAiTextModel, providerConfigFromEnv, providerStatus } from "@crm/app";
 import { buildApp } from "./app.js";
 import { configFromEnv } from "./config.js";
 
@@ -8,8 +9,13 @@ if (!databaseUrl) {
   process.exit(1);
 }
 const handle = createDb(databaseUrl);
+const providers = providerConfigFromEnv();
+const textModel =
+  providers.openai && providers.models.text ? new OpenAiTextModel({ ...providers.openai, model: providers.models.text }) : null;
 const app = buildApp({
   db: handle.db,
+  textModel,
+  providers: providerStatus(providers),
   config: configFromEnv(),
   logError: (err) => console.error("[server]", (err as Error)?.name ?? "Error"),
 });

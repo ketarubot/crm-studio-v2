@@ -1,4 +1,4 @@
-import type { FlatSlot, PodTemplate, Stage } from "@crm/domain";
+import type { CandidateFeedback, DiversityReport, FlatSlot, PodTemplate, Stage } from "@crm/domain";
 
 /** 과금된 AI 호출 1건의 기록(성공·검증 실패·제공자 오류 모두) */
 export interface AiCallRecord {
@@ -18,12 +18,30 @@ export interface AiCallRecord {
 /** 제공자 호출 실패. message는 사용자에게 보여 줄 검증된 문장 */
 export class ProviderError extends Error {
   constructor(
-    readonly kind: "rate_limited" | "failed" | "not_configured",
+    /** invalid: 검증을 통과하지 못함(message는 그대로 보여 줘도 되는 검증된 문장) */
+    readonly kind: "rate_limited" | "failed" | "not_configured" | "invalid",
     message: string,
     readonly calls: AiCallRecord[] = [],
   ) {
     super(message);
   }
+}
+
+export interface TextRequest {
+  purpose: string;
+  system: string;
+  user: string;
+  schemaName: string;
+  schema: Record<string, unknown>;
+  attempt?: Record<string, unknown> | null;
+}
+
+/** 구조화 출력 텍스트 모델(텍스트·비전 공통 인터페이스는 6단계에서 비전을 더함) */
+export interface TextModel {
+  readonly provider: string;
+  readonly model: string;
+  /** 성공하면 data와, 재시도 중 실패한 호출을 포함한 모든 호출 기록. 실패하면 ProviderError(calls 포함) */
+  generateJson(req: TextRequest): Promise<{ data: unknown; calls: AiCallRecord[] }>;
 }
 
 export interface GeneratedVariant {
@@ -43,11 +61,23 @@ export interface CandidateGeneratorInput {
   /** 앞 단계에서 선택된 후보 내용 */
   selected: Partial<Record<Stage, Record<string, unknown>>>;
   context: Record<string, unknown>;
+  products: { key: string; name: string; category: string }[];
+  /** 후보 자리(position)별 이전 후보와 최신 리뷰 */
+  feedback: Record<number, CandidateFeedback>;
+  /** 전체 reject 패턴 */
+  rejectPatterns: string[];
+  reviewerFeedback: string | null;
+}
+
+export interface GenerationReport {
+  diversity: DiversityReport;
+  rounds: number;
+  callCount: number;
 }
 
 /** 단계 후보 생성기(4단계에서 실제 텍스트 제공자 어댑터로 구현) */
 export interface CandidateGenerator {
-  generate(input: CandidateGeneratorInput): Promise<{ variants: GeneratedVariant[]; calls: AiCallRecord[] }>;
+  generate(input: CandidateGeneratorInput): Promise<{ variants: GeneratedVariant[]; calls: AiCallRecord[]; report?: GenerationReport }>;
 }
 
 export interface ImageRenderInput {

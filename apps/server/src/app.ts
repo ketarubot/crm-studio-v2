@@ -21,6 +21,10 @@ import {
   DEFAULT_AUTH_CONFIG,
   SESSION_TTL_MS,
   buildProjectView,
+  editCandidate,
+  listRounds,
+  saveFeedback,
+  suggestCandidate,
   createExampleProject,
   createProject,
   updateBrief,
@@ -35,6 +39,7 @@ import {
   toAppError,
   type AuthConfig,
   type SessionUser,
+  type TextModel,
 } from "@crm/app";
 import type { ServerConfig } from "./config.js";
 
@@ -77,6 +82,9 @@ export interface AppDeps {
   db: Db;
   config: ServerConfig;
   auth?: AuthConfig;
+  /** AI 수정 제안(동기 호출)에 쓰는 텍스트 모델. 없으면 503 */
+  textModel?: TextModel | null;
+  providers?: { text: boolean; vision: boolean; image: boolean };
   logError?: (err: unknown) => void;
 }
 
@@ -172,7 +180,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       api.get("/auth/me", async (req) => ({ user: me(req) }));
 
       // ─── 설정(값은 보내지 않음) ───
-      api.get("/config", async () => ({ providers: { text: false, vision: false, image: false } }));
+      api.get("/config", async () => ({ providers: deps.providers ?? { text: !!deps.textModel, vision: false, image: false } }));
 
       // ─── 프리셋과 입력 안내(R-05, R-06). 화면과 서버가 같은 규칙을 씁니다 ───
       api.get("/presets", async () => ({
@@ -225,6 +233,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         const sel = await selectCandidate(db, actorOf(req), req.params.id, req.body);
         return { project: await buildProjectView(db, me(req).id, req.params.id), selection_id: sel.id };
       });
+      // 피드백·라운드·편집·AI 수정 제안(F-15~F-17)
+      api.post<{ Params: { id: string } }>("/projects/:id/feedback", mutation(saveFeedback));
+      api.post<{ Params: { id: string } }>("/projects/:id/edit-candidate", mutation(editCandidate));
+      api.get<{ Params: { id: string; stage: string } }>("/projects/:id/rounds/:stage", async (req) => {
+        if (!["order", "copy", "image"].includes(req.params.stage)) throw new AppError(404, MSG.notFound, "not_found");
+        return { rounds: await listRounds(db, me(req).id, req.params.id, req.params.stage as "order") };
+      });
+      api.post<{ Params: { id: string } }>("/projects/:id/suggest-candidate", async (req) => suggestCandidate(db, deps.textModel ?? null, actorOf(req), req.params.id, req.body));
       api.post<{ Params: { id: string; jobId: string } }>("/projects/:id/jobs/:jobId/resume", async (req, reply) => {
         const job = await resumeJob(db, actorOf(req), req.params.id, req.params.jobId);
         return reply.status(202).send({ project: await buildProjectView(db, me(req).id, req.params.id), job: { id: job.id, status: job.status } });

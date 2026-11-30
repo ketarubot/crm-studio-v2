@@ -13,3 +13,7 @@ export * from "./runner.js";
 export * from "./blobstore.js";
 export { JobFailure, validateGeneratedVariant } from "./handlers/generate.js";
 export { stepKey } from "./handlers/render.js";
+export * from "./candidates.js";
+export * from "./providers/models.js";
+export { OpenAiTextModel } from "./providers/openai.js";
+export { LoopCandidateGenerator } from "./providers/loop-generator.js";

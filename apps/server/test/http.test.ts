@@ -233,3 +233,23 @@ describe("3단계 경로", () => {
     expect(pr.json().project.pods).toHaveLength(2);
   });
 });
+
+describe("4단계 경로", () => {
+  it("피드백·라운드·편집 경로, 제공자 없으면 AI 수정 제안 503, 설정에 제공자 여부", async () => {
+    const a = await signup();
+    expect((await get("/api/config", a.cookie)).json().providers.text).toBe(false);
+    const id = (await post("/api/projects", threePodInput(), a.cookie)).json().project.id as string;
+    await post(`/api/projects/${id}/generate`, { stage: "order" }, a.cookie);
+    await drainJobs(makeDeps(h.db), RUN);
+    const v = (await get(`/api/projects/${id}`, a.cookie)).json().project;
+    const variant = v.stages[0].generation.variants[0];
+    const fb = await post(`/api/projects/${id}/feedback`, { stage: "order", reviewer: "김검수", items: [{ variant_id: variant.id, verdict: "keep", keep: "좋음" }] }, a.cookie);
+    expect(fb.statusCode).toBe(200);
+    const rounds = (await get(`/api/projects/${id}/rounds/order`, a.cookie)).json().rounds;
+    expect(rounds[0].feedback_count).toBe(1);
+    expect((await get(`/api/projects/${id}/rounds/nope`, a.cookie)).statusCode).toBe(404);
+    const sug = await post(`/api/projects/${id}/suggest-candidate`, { stage: "order", variant_id: variant.id, instruction: "혜택 먼저" }, a.cookie);
+    expect(sug.statusCode).toBe(503);
+    expect(sug.json().error).toBe("AI 제공자가 설정되지 않았습니다.");
+  });
+});

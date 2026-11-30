@@ -7,6 +7,7 @@ import { api, ApiError } from "../api";
 import { Confirm } from "../components/Confirm";
 import { BriefForm, EstimatePanel, LocaleForm, ScoringForm, type BriefDraft, type LocaleDraft, type ScoringDraft } from "../components/Forms";
 import { PodEditor } from "../components/PodEditor";
+import { GenerateStage } from "./GenerateStage";
 import { StageGuide } from "../components/StageGuide";
 import { StageRail } from "../components/StageRail";
 import { useToast } from "../components/Toasts";
@@ -68,10 +69,11 @@ export function ProjectStepPage() {
     <div className="project-layout">
       <StageRail projectId={p.id} steps={steps} current={current.key} />
       <main className="project-main" aria-labelledby="step-title">
-        <JobBanner p={p} />
+        {step !== "order" && step !== "copy" && <JobBanner p={p} />}
         {step === "setup" && <SetupStep p={p} />}
         {step === "pods" && <PodsStep p={p} />}
-        {step !== "setup" && step !== "pods" && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {(step === "order" || step === "copy") && <GenerateStage key={step} p={p} stage={step} />}
+        {!["setup", "pods", "order", "copy"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
       </main>
     </div>
   );
@@ -257,8 +259,6 @@ function PodsStep({ p }: { p: ProjectView }) {
 
 const LATER: Record<string, string> = {
   features: "제품 레퍼런스 사진을 올리고 외형 특징을 확정하는 화면은 5단계(제품 입력)에서 만듭니다.",
-  order: "순서 후보 생성·선택 화면은 4단계(텍스트 생성)에서 만듭니다.",
-  copy: "카피 후보 생성·선택 화면은 4단계(텍스트 생성)에서 만듭니다.",
   image: "이미지 연출·생성·검사 화면은 6단계(이미지 파이프라인)에서 만듭니다.",
   assembly: "조립 화면은 7단계에서 만듭니다.",
   translation: "번역·검증 화면은 9단계에서 만듭니다.",

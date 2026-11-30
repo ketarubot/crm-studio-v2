@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { schema } from "@crm/db";
 import {
   MSG,
@@ -7,9 +7,10 @@ import {
   candidateCount,
   canonicalHash,
   evaluateStages,
-  validateOrder,
+  validateCandidate,
+  type CandidateFeedback,
 } from "@crm/domain";
-import type { GeneratedVariant } from "../ports.js";
+import type { GeneratedVariant, GenerationReport } from "../ports.js";
 import { JobSupersededError, assertJobCurrent, completeJob, setProgress, type JobRow } from "../queue.js";
 import { loadProjectState, toEngineSnapshot, type ProjectState } from "../snapshot.js";
 import { refreshListStatus } from "../projects.js";
@@ -20,37 +21,37 @@ function currentFingerprint(state: ProjectState, stage: Stage): string | null {
   return evaluateStages(toEngineSnapshot(state)).find((s) => s.stage === stage)?.fingerprint ?? null;
 }
 
-/**
- * 후보 검증(F-11 validate_variant)의 단계 엔진 몫: 공통 필드와 구조.
- * 카피 정책(F-13)·다양성(F-12)·재시도 루프는 4단계에서 붙입니다.
- */
-export function validateGeneratedVariant(stage: Stage, v: GeneratedVariant, state: ProjectState): string | null {
-  if (!v.title?.trim()) return "제목이 비어 있습니다.";
-  if (!v.reason?.trim()) return "제안 이유가 비어 있습니다.";
-  if (v.reason.length > 100) return "제안 이유는 100자 이내여야 합니다.";
-  const payload = v.payload ?? {};
-  if (stage === "order") {
-    const order = payload.order;
-    if (!Array.isArray(order)) return "순서가 없습니다.";
-    return validateOrder(order as string[], state.pods);
+/** 생성기 결과를 저장 전에 다시 검증합니다(F-11 validate_variant, F-13 정책 포함). 문제가 없으면 null */
+export function validateGeneratedVariant(stage: Stage, v: GeneratedVariant, state: ProjectState, locale: string): string | null {
+  const problems = validateCandidate(
+    { title: v.title?.trim() ?? "", reason: v.reason?.trim() ?? "", strategy: v.strategy, payload: v.payload ?? {} },
+    { stage, locale, pods: state.pods, slots: state.slots, products: state.products.map((p) => ({ key: p.key, name: p.name, category: p.category })), brief: { persona: "", intensity: "medium", goal: "" }, selected: {} },
+  );
+  return problems[0] ?? null;
+}
+
+/** 재생성 맥락(F-10 5번, F-11): 자리별 이전 후보와 최신 리뷰, 전체 reject 패턴 */
+async function loadFeedbackContext(db: JobDeps["db"], context: Record<string, unknown>) {
+  const ids = (context.feedback_ids as string[] | undefined) ?? [];
+  const feedback: Record<number, CandidateFeedback> = {};
+  const rejectPatterns: string[] = [];
+  if (!ids.length) return { feedback, rejectPatterns };
+  const rows = await db
+    .select({ f: schema.feedback, v: schema.variants })
+    .from(schema.feedback)
+    .innerJoin(schema.variants, eq(schema.variants.id, schema.feedback.variantId))
+    .where(inArray(schema.feedback.id, ids));
+  for (const { f, v } of rows) {
+    feedback[v.position] = {
+      previous: v.payload as Record<string, unknown>,
+      verdict: f.verdict as CandidateFeedback["verdict"],
+      ...(f.keep ? { keep: f.keep } : {}),
+      ...(f.change ? { change: f.change } : {}),
+      ...(f.avoid ? { avoid: f.avoid } : {}),
+    };
+    if (f.verdict === "reject") rejectPatterns.push(`${v.title}: ${f.avoid || f.change || "반려됨"}`);
   }
-  if (stage === "copy") {
-    if (typeof payload.subject !== "string" || !payload.subject.trim()) return "메일 제목이 없습니다.";
-    const slots = (payload.slots ?? {}) as Record<string, unknown>;
-    for (const s of state.slots) {
-      if (s.kind !== "copy" || s.role === "spec" || s.role === "legal" || !s.source_text) continue;
-      const text = slots[s.slot_key];
-      if (typeof text !== "string" || !text.trim()) return `카피 슬롯이 비어 있습니다: ${s.slot_key}`;
-    }
-    return null;
-  }
-  const slots = (payload.slots ?? {}) as Record<string, { prompt?: unknown; scene_spec?: unknown }>;
-  for (const s of state.slots) {
-    if (s.kind !== "image") continue;
-    const spec = slots[s.slot_key];
-    if (!spec || typeof spec.prompt !== "string" || !spec.prompt.trim() || !spec.scene_spec) return `이미지 슬롯에 프롬프트나 장면 지정이 없습니다: ${s.slot_key}`;
-  }
-  return null;
+  return { feedback, rejectPatterns };
 }
 
 export class JobFailure extends Error {
@@ -85,7 +86,11 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
   await setProgress(db, job, `${STAGE_LABEL[stage]} 후보 ${count}개를 만드는 중입니다.`, { done: 0, total: count });
 
   // 2) AI 호출(잠금 밖). 과금된 호출은 실패해도 모두 기록
+  const ctx = gen.context as Record<string, unknown>;
+  const { feedback, rejectPatterns } = await loadFeedbackContext(db, ctx);
   let variants: GeneratedVariant[];
+  let report: GenerationReport | undefined;
+  let callCount = 0;
   try {
     const out = await deps.generator.generate({
       stage,
@@ -95,22 +100,30 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
       pods: state.pods,
       slots: state.slots,
       selected,
-      context: gen.context as Record<string, unknown>,
+      context: ctx,
+      products: state.products.map((p) => ({ key: p.key, name: p.name, category: p.category })),
+      feedback,
+      rejectPatterns,
+      reviewerFeedback: (ctx.generation_feedback as string | null | undefined) ?? null,
     });
     await recordAiCalls(db, job, out.calls, { kind: "generation", id: generationId });
     variants = out.variants;
+    report = out.report;
+    callCount = out.calls.length;
   } catch (err) {
     const pe = err as { kind?: string; calls?: unknown[]; message?: string };
     if (Array.isArray(pe.calls)) await recordAiCalls(db, job, pe.calls as never, { kind: "generation", id: generationId });
     if (pe.kind === "rate_limited") throw new JobFailure("rate_limited", MSG.providerRateLimited, "rate_limited");
     if (pe.kind === "not_configured") throw new JobFailure("failed", MSG.providerNotConfigured, "not_configured");
-    if (pe.kind === "failed") throw new JobFailure("failed", MSG.providerFailed, "provider_failed");
+    // 제공자 어댑터가 만든 메시지는 검증된 한국어 문장입니다(원본 오류 문자열 아님)
+    if (pe.kind === "failed") throw new JobFailure("failed", pe.message ?? MSG.providerFailed, "provider_failed");
+    if (pe.kind === "invalid") throw new JobFailure("failed", pe.message ?? MSG.variantInvalid, "variant_invalid");
     throw err;
   }
 
   if (variants.length !== count) throw new JobFailure("failed", `${MSG.variantInvalid} (후보 수가 ${count}개가 아닙니다)`, "variant_count");
   for (const v of variants) {
-    const problem = validateGeneratedVariant(stage, v, state);
+    const problem = validateGeneratedVariant(stage, v, state, project.baseLocale);
     if (problem) throw new JobFailure("failed", `${MSG.variantInvalid} ${problem}`.slice(0, 400), "variant_invalid");
   }
 
@@ -141,7 +154,8 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
       .set({
         status: finalStatus,
         completedAt: new Date(),
-        timing: sql`jsonb_build_object('duration_ms', (extract(epoch from now() - ${schema.generations.createdAt}) * 1000)::int)`,
+        timing: sql`jsonb_build_object('duration_ms', (extract(epoch from now() - ${schema.generations.createdAt}) * 1000)::int, 'calls', ${callCount}::int, 'rounds', ${report?.rounds ?? 1}::int)`,
+        diversity: report?.diversity ?? null,
       })
       .where(and(eq(schema.generations.id, generationId), isNull(schema.generations.archivedAt)));
     await completeJob(tx, job, `${STAGE_LABEL[stage]} 후보를 만들었습니다.`);

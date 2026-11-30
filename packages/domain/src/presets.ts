@@ -235,3 +235,15 @@ export const EXAMPLE_PROJECT = {
     },
   ] satisfies PodTemplate[],
 };
+
+/** 이미지 사용 장면 템플릿(F-26 카테고리 프리셋). 제품 없는 슬롯은 graphic·scene */
+export const SCENE_TEMPLATES: Record<string, string[]> = {
+  foldable_phone: ["main_view", "main_touch", "cover_view", "cover_selfie"],
+  default: ["product_view"],
+  no_product: ["graphic", "scene"],
+};
+
+export function sceneTemplatesFor(category: string | null): string[] {
+  if (!category) return SCENE_TEMPLATES.no_product!;
+  return SCENE_TEMPLATES[category] ?? SCENE_TEMPLATES.default!;
+}

@@ -1,6 +1,15 @@
 import pg from "pg";
 import { createDb } from "@crm/db";
-import { LocalBlobStore, drainJobs, recoverInterruptedJobs, unconfiguredGenerator, unconfiguredRenderer } from "@crm/app";
+import {
+  LocalBlobStore,
+  LoopCandidateGenerator,
+  OpenAiTextModel,
+  drainJobs,
+  providerConfigFromEnv,
+  recoverInterruptedJobs,
+  unconfiguredGenerator,
+  unconfiguredRenderer,
+} from "@crm/app";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -10,10 +19,13 @@ if (!databaseUrl) {
 const workerId = process.env.WORKER_ID ?? `worker-${process.pid}`;
 const leaseMs = 30_000;
 const handle = createDb(databaseUrl);
+const providers = providerConfigFromEnv();
+const textModel = providers.openai && providers.models.text ? new OpenAiTextModel({ ...providers.openai, model: providers.models.text }) : null;
+if (!textModel) console.log("텍스트 제공자가 설정되지 않았습니다(OPENAI_API_KEY, OPENAI_TEXT_MODEL). 생성 작업은 실패로 기록됩니다.");
 const deps = {
   db: handle.db,
-  // 제공자 어댑터는 4·6단계에서 연결합니다. 그 전에는 실패를 그대로 알립니다(원칙 5).
-  generator: unconfiguredGenerator,
+  // 제공자가 없으면 몰래 대체하지 않고 실패를 그대로 알립니다(원칙 5). 이미지 제공자는 6단계에서 연결합니다.
+  generator: textModel ? new LoopCandidateGenerator(textModel) : unconfiguredGenerator,
   renderer: unconfiguredRenderer,
   blobs: new LocalBlobStore(process.env.BLOB_DIR ?? ".data/blobs"),
 };
