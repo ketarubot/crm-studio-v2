@@ -59,5 +59,5 @@ export function modelFor(cfg: ProviderConfig, task: ModelTask): string | null {
 /** 화면에 보낼 설정 여부(값은 보내지 않음) */
 export function providerStatus(cfg: ProviderConfig) {
   const has = (t: ModelTask) => !!cfg.openai && !!cfg.models[t];
-  return { text: has("text"), vision: has("vision"), image: !!cfg.gemini };
+  return { text: has("text"), vision: has("vision"), image: !!cfg.gemini, embedding: has("embedding") };
 }

@@ -22,6 +22,8 @@ pnpm test             # 전체 테스트(도메인 단위 + 실제 Postgres 통�
 pnpm test:unit        # 도메인 단위 테스트만(DB 불필요)
 pnpm typecheck
 pnpm db:generate      # schema.ts 변경 후 SQL 마이그레이션 생성 (drizzle-kit)
+pnpm build:web && pnpm start   # 서버가 apps/web/dist를 함께 제공(배포와 같은 형태)
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build   # 운영: postgres → migrate → server·worker
 ```
 
 - 서버·워커 dev 스크립트는 루트 `.env`를 읽는다(`--env-file-if-exists`). 화면 확인용 로컬 테스트 계정은 `.env.example`에 있다.
@@ -37,7 +39,8 @@ packages/domain     순수 함수(DB·네트워크 없음, 화면도 import): �
                     프리셋(presets.ts: 페르소나·카테고리·장면 템플릿·채점 기준·예제), 입력 안내(input-help.ts), 예상 호출 수(estimate.ts),
                     정책 검사(policy.ts, F-13), 다양성·순서 탐색(diversity.ts, F-12), 후보 검증·프롬프트·생성 루프(generation.ts, F-11),
                     제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04), 렌더 프롬프트·이미지 검사(image-check.ts),
-                    겹침·명암비·글씨 크기 계산(readability.ts, R-13), 번역 결정적 검사·프롬프트(translation.ts, R-15)
+                    겹침·명암비·글씨 크기 계산(readability.ts, R-13), 번역 결정적 검사·프롬프트(translation.ts, R-15),
+                    과거 승인 검색 문서·순위·배정과 A/B 검정(rag.ts, F-14·F-44)
 packages/email      이메일 HTML 생성(render.ts, 문자열 템플릿·결정적 출력), 자유 배치 마크업(편집기 미리보기와 헤드리스 렌더러가 공유)
 packages/db         Drizzle 스키마(schema.ts), 마이그레이션(0000_init, 0001_guards: 추가만·닫힘 1회 트리거, 앱 역할 권한), 연결
 packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜잭션(withProjectMutation), 상태 스냅샷, 무효화 적용(applyOps),
@@ -46,8 +49,10 @@ packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜�
                     제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
                     프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts),
                     경고 확인·최종 승인·ZIP/manifest(approval.ts), 채점 기준·채점(scoring.ts), 번역 실행·수정·확인(translations.ts), 번역 상태(translation-status.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
-                    제공자(providers/: models.ts 모델 설정, openai.ts 텍스트 어댑터, loop-generator.ts 후보 루프 생성기)
-apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답
+                    RAG 동기화·검색(rag.ts), 오류 기록·프롬프트 내보내기(ops.ts), 리포트(reports.ts),
+                    제공자(providers/: models.ts 모델 설정, openai.ts 텍스트·임베딩 어댑터, loop-generator.ts 후보 루프 생성기)
+apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답.
+                    WEB_DIST가 있으면 BASE_PATH 아래에서 웹 빌드를 제공(static.ts, SPA 대체, 폴더 밖 차단)
 apps/worker         작업 큐 소비 프로세스. 시작 시 재시작 복구, LISTEN crm_jobs + 2초 폴링
 apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id/$step) + Query(서버 상태, 작업 중 1초 폴링)
 ```
@@ -65,7 +70,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 
 - **덮어쓰지 않고 새 행을 만든다.** 이전 행은 닫힘 열(`archived_at`, `superseded_at`, `revoked_at`, `replaced_at`, `removed_at`, `reset_at`, `invalidated_at`)을 **한 번만** 채운다. DB 트리거가 강제한다.
   - 추가만: `audit_events`, `ai_calls`, `feedback`, `scores`, `rubric_versions`, `assembly_edits`, `pod_structure_versions`, `product_feature_sets`, `project_sources`, `pod_renders`, `job_steps`
-  - 닫힘 1회(다른 열은 불변): `variants`, `selections`, `acknowledgements`, `final_approvals`, `translation_confirmations`, `product_references`, `pod_style_references`, `image_reviews`, `readability_checks`, `assemblies`
+  - 닫힘 1회(다른 열은 불변): `rag_documents`, `variants`, `selections`, `acknowledgements`, `final_approvals`, `translation_confirmations`, `product_references`, `pod_style_references`, `image_reviews`, `readability_checks`, `assemblies`
   - 열린 동안만 상태 변경, 닫히면 동결: `generations`, `images`, `translations`
 - "현재 값"은 부분 유니크 인덱스(닫힘 열 IS NULL)로 1개만 존재. 라운드 이력 = 보관된 `generations`.
 - 단계 내용은 `variants.payload`(JSONB): order `{order}`, copy `{subject, slots}`, image `{slots: {slot_key: {prompt, scene_spec}}}`.
@@ -112,6 +117,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **최종 승인(R-14, F-34, F-35)**: 경고(검사 fail·error/결과 없음, 가독성, 점수선 미달, 번역 미해결)는 `warning_hash`가 지금 계산한 값과 같은 확인 기록이 있어야 통과. 카피 정책 위반·이미지 없음·파일 해시 불일치·자유 배치 alt/렌더 누락·번역 미확인은 확인으로 넘길 수 없는 막는 항목. 승인 때 언어별 내보내기 HTML(상대 경로 `images/<sha>.<ext>`)의 sha256을 저장하고, ZIP을 만들 때 다시 계산해 다르면 409.
 - **번역(R-15)**: 구간 = 조립 카피(spec·legal 포함)·메일 제목·자유 배치 alt. 번역과 검증은 다른 프롬프트(모델은 `modelFor`: translate→text, translate_verify→vision→text 순서로 같은 제공자 안에서 대체). AI 재수정 3회 상한. 조립 원문이 바뀐 구간은 stale로 보고 언어 확인을 무효로 판정. 남은 문제는 `translation:{locale}:{segmentId}` 확인 기록이 있어야 언어 확인 가능. 원문≠베이스 언어 사전 번역(R-02, A7)은 아직 없다(언어 기능 후순위).
 - **채점(R-07)**: 채점 기준은 계정 단위, 고치면 새 버전(불변 `rubric_versions`). 후보는 후보마다 따로 호출(순서 편향 방지), 켜 둔 경우 order·copy 생성 직후 자동 채점(실패해도 생성 결과 유지). 점수는 기준 버전·기준 내용 해시·내용 해시·모델을 남기고, 하나라도 바뀌면 "이전 버전 기준". 조립본 내용 해시는 `assemblyContentHash` 하나로 계산(승인 점수선 비교와 같음). 점수는 재생성을 시작하지 않는다.
+- **과거 승인 검색(F-14)**: `rag_mode` off|on|ab(무효화 없음). 생성 작업 안에서만 동기화: 같은 소유자의 다른 프로젝트·같은 단계·같은 베이스 로케일의 사람 선택(approved, auto 제외)과 change·avoid가 있는 reject·revise 피드백(caution)을 내용 해시로 비교해 바뀐 문서만 임베딩(`rag.index`), 질의 1번(`rag.query`). 과거 기록이 없으면 호출 없이 건너뜀, 있는데 임베딩 모델이 없으면 "제공자 미설정". ab 배정은 `generations.rag.arms`에만(화면 표시 금지).
+- **리포트(F-43, F-44)·오류 기록·프롬프트 내보내기**는 조회만 하고 AI를 부르지 않는다. 비용은 `response_id`가 같은 호출을 한 번만 세고, `PRICE_FILE`이 있을 때만 금액 환산.
 - 설정 수정 API는 보낸 키만 바꾼다(부분 스키마에 기본값을 두지 않음).
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
 - API: 경로 `{BASE_PATH}/api/...`, 변경은 POST + Origin 일치(403), 본문 한도 64KB(인증 4KB, 업로드 8MB, 초과 413), 세션 없으면 401, 오류 형식 `{error, code?}`.
@@ -131,7 +138,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 8. 승인·내보내기: 경고 확인·최종 승인 1회(R-14 + F-34), ZIP·manifest(F-35), 최종 승인 화면(옆 칼럼 고정 패널)
 - [x] 9. 번역: 번역 작업·결정적 검사·AI 검증·구간 수정·AI 재수정·언어별 확인, 언어별 자유 배치 렌더링, 미리보기 언어 선택, 언어별 HTML 내보내기
 - [x] 10. 채점: 채점 기준(프리셋 복사·버전), 후보·조립본 채점, 자동 채점, 이전 버전 표시, 점수선 경고, 낮은 기준을 피드백으로
-- [ ] 11. 조립, 승인·내보내기, 번역, 채점, 보조·운영 (RAG F-14는 11단계)
+- [x] 11. 보조·운영: 오류 기록(F-39), 프롬프트 내보내기(F-38), 과거 승인 검색 RAG(F-14), 품질·비용·속도 리포트(F-43), RAG A/B 리포트(F-44), 컨테이너 배포(F-45~F-47)
 
 첫 버전 기본값(00 문서 14장): 채점 기본 꺼짐, 예제 프로젝트는 제품 사진 없이 시작(사용자 결정), CDN 이미지는 내부 레퍼런스로만, 자유 배치 링크는 1개, 합성 렌더러(F-25) 제외, ZIP 파일 이름 `email.html`·`email.<locale>.html`, 검사 `error`도 확인 대상, 지원 로케일 `ko-KR`·`en-US`(Q4 확정 2026-11-30).
 

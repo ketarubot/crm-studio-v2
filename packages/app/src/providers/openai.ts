@@ -139,3 +139,55 @@ function retryAfterMs(res: Response): number | null {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * OpenAI 임베딩 어댑터(F-14). 묶음 하나가 과금 호출 1건입니다.
+ * 429는 rate_limited, 그 밖의 실패는 failed(재시도 없이 그대로 보여 줌).
+ */
+export class OpenAiEmbedder {
+  readonly provider = "openai";
+  private readonly doFetch: typeof fetch;
+
+  constructor(private readonly opts: { apiKey: string; baseUrl: string; model: string; fetch?: typeof fetch; timeoutMs?: number }) {
+    this.doFetch = opts.fetch ?? fetch;
+  }
+
+  get model() {
+    return this.opts.model;
+  }
+
+  async embed(texts: string[], purpose: string): Promise<{ vectors: number[][]; calls: AiCallRecord[] }> {
+    const promptSha256 = sha256Hex(JSON.stringify([this.opts.model, texts]));
+    const base = { purpose, provider: this.provider, model: this.opts.model, promptSha256, attempt: { batch_size: texts.length } };
+    const started = Date.now();
+    let res: Response;
+    try {
+      res = await this.doFetch(`${this.opts.baseUrl}/embeddings`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${this.opts.apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: this.opts.model, input: texts }),
+        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 60_000),
+      });
+    } catch (err) {
+      const timeout = (err as Error)?.name === "TimeoutError" || (err as Error)?.name === "AbortError";
+      throw new ProviderError("failed", timeout ? "AI 제공자 응답 시간이 초과되었습니다." : "AI 제공자에 연결할 수 없습니다.", [
+        { ...base, outcome: timeout ? "timeout" : "provider_error", errorCode: timeout ? "timeout" : "network", durationMs: Date.now() - started },
+      ]);
+    }
+    const durationMs = Date.now() - started;
+    const json = (await res.json().catch(() => null)) as { data?: { index: number; embedding: number[] }[]; usage?: Record<string, unknown> } | null;
+    if (res.ok) {
+      const data = [...(json?.data ?? [])].sort((a, b) => a.index - b.index).map((d) => d.embedding);
+      if (data.length !== texts.length || data.some((v) => !Array.isArray(v) || !v.length)) {
+        throw new ProviderError("failed", "AI 응답 형식이 올바르지 않습니다.", [{ ...base, usage: json?.usage ?? null, outcome: "invalid", errorCode: "embedding_shape", durationMs }]);
+      }
+      return { vectors: data, calls: [{ ...base, usage: json?.usage ?? null, outcome: "ok", durationMs }] };
+    }
+    if (res.status === 429) {
+      throw new ProviderError("rate_limited", "AI 제공자의 요청 한도에 걸렸습니다. 잠시 후 저장된 작업을 재개하세요.", [{ ...base, outcome: "rate_limited", errorCode: "429", durationMs }]);
+    }
+    throw new ProviderError("failed", res.status === 401 ? "AI 제공자 인증에 실패했습니다. API 키를 확인하세요." : "AI 제공자가 요청을 거부했습니다.", [
+      { ...base, outcome: "provider_error", errorCode: res.status === 401 ? "unauthorized" : String(res.status), durationMs },
+    ]);
+  }
+}

@@ -82,8 +82,34 @@ describe("OpenAI 텍스트 어댑터", () => {
 
 describe("제공자 설정(11장 #2)", () => {
   it("키·모델이 없으면 미설정, 모델 이름 형식 검증", () => {
-    expect(providerStatus(providerConfigFromEnv({}))).toEqual({ text: false, vision: false, image: false });
+    expect(providerStatus(providerConfigFromEnv({}))).toEqual({ text: false, vision: false, image: false, embedding: false });
     expect(providerStatus(providerConfigFromEnv({ OPENAI_API_KEY: "k", OPENAI_TEXT_MODEL: "model-a" }))).toMatchObject({ text: true });
     expect(() => providerConfigFromEnv({ OPENAI_TEXT_MODEL: "bad model!" })).toThrow("형식");
+  });
+});
+
+describe("OpenAI 임베딩 어댑터(F-14)", () => {
+  it("묶음 1번 = 호출 1건, index 순서로 정렬, 429는 rate_limited", async () => {
+    const { OpenAiEmbedder, ProviderError } = await import("../src/index.js");
+    let body: { input: string[] } | null = null;
+    const ok = new OpenAiEmbedder({
+      apiKey: "k",
+      baseUrl: "https://example.test/v1",
+      model: "emb",
+      fetch: (async (_u: string, init: RequestInit) => {
+        body = JSON.parse(String(init.body));
+        return new Response(JSON.stringify({ data: [{ index: 1, embedding: [0, 1] }, { index: 0, embedding: [1, 0] }], usage: { prompt_tokens: 4 } }), { status: 200 });
+      }) as never,
+    });
+    const r = await ok.embed(["a", "b"], "rag.index");
+    expect(body!.input).toEqual(["a", "b"]);
+    expect(r.vectors).toEqual([[1, 0], [0, 1]]);
+    expect(r.calls).toHaveLength(1);
+    expect(r.calls[0]!.outcome).toBe("ok");
+    const limited = new OpenAiEmbedder({ apiKey: "k", baseUrl: "https://example.test/v1", model: "emb", fetch: (async () => new Response("{}", { status: 429 })) as never });
+    const err = await limited.embed(["a"], "rag.query").catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect(err.kind).toBe("rate_limited");
+    expect(err.calls[0].outcome).toBe("rate_limited");
   });
 });

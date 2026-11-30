@@ -1766,3 +1766,72 @@ label.btn {
   display: grid;
   gap: 2px;
 }
+
+/* ───────── 11단계: 오류 기록·리포트 ───────── */
+.error-log {
+  margin-top: calc(var(--space) * 5);
+  padding-top: calc(var(--space) * 2);
+  border-top: 1px solid var(--rule-soft);
+  font-size: var(--fs-sm);
+}
+.error-log summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.error-log ol {
+  margin-top: var(--space);
+}
+.error-log li {
+  padding: var(--space) 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.error-log li p {
+  margin: 2px 0 0;
+  color: var(--error);
+}
+.report-page {
+  max-width: 920px;
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr;
+  gap: 6px calc(var(--space) * 2);
+  margin: 0;
+}
+.report-grid dt {
+  color: var(--ink-2);
+}
+.report-grid dd {
+  margin: 0;
+}
+.report-grid .contents {
+  display: contents;
+}
+.report-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: calc(var(--space) * 2);
+  font-size: var(--fs-sm);
+}
+.report-table th,
+.report-table td {
+  text-align: left;
+  padding: 6px var(--space);
+  border-bottom: 1px solid var(--rule-soft);
+}
+.report-table thead th {
+  color: var(--ink-2);
+  font-weight: 600;
+  border-bottom-color: var(--rule);
+}
+.report-table td.num {
+  text-align: right;
+}
+@media (max-width: 640px) {
+  .report-grid {
+    grid-template-columns: 1fr;
+  }
+  .report-grid dd {
+    margin-bottom: var(--space);
+  }
+}

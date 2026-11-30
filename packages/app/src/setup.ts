@@ -39,6 +39,8 @@ export const UpdateSettingsSchema = z.object({
     })
     .partial()
     .optional(),
+  /** 과거 승인 검색(F-14): 생성 단계를 무효화하지 않습니다(지문에 넣지 않음) */
+  rag_mode: z.enum(["off", "on", "ab"]).optional(),
   ...rev,
 });
 
@@ -81,7 +83,7 @@ async function afterStructureChange(tx: Tx, projectId: string, actorUserId: stri
  * 언어·채점 설정(R-02, R-07).
  * - 원문·베이스 언어 변경: 구조 변경처럼 모든 생성 단계 무효화 + 슬롯 길이 기준 재계산(사용자 결정)
  * - 대상 언어에서 뺀 언어: 그 언어 번역 보관(9장)
- * - 채점 설정: 무효화 없음
+ * - 채점 설정·과거 승인 검색(rag_mode): 무효화 없음
  */
 export async function updateSettings(db: Db, actor: Actor, projectId: string, raw: unknown) {
   const input = UpdateSettingsSchema.parse(raw);
@@ -91,12 +93,14 @@ export async function updateSettings(db: Db, actor: Actor, projectId: string, ra
       base_locale: project.baseLocale,
       target_locales: project.targetLocales,
       scoring: project.scoring as z.infer<typeof SettingsSchema>["scoring"],
+      rag_mode: project.ragMode,
     };
     const after = {
       source_locale: input.source_locale ?? before.source_locale,
       base_locale: input.base_locale ?? before.base_locale,
       target_locales: input.target_locales ?? before.target_locales,
       scoring: { ...before.scoring, ...(input.scoring ?? {}) },
+      rag_mode: input.rag_mode ?? before.rag_mode,
     };
     validateLocales(after);
     await assertOwnRubric(tx, actor.ownerId, after.scoring.rubric_id);
@@ -110,7 +114,7 @@ export async function updateSettings(db: Db, actor: Actor, projectId: string, ra
 
     await tx
       .update(schema.projects)
-      .set({ sourceLocale: after.source_locale, baseLocale: after.base_locale, targetLocales: after.target_locales, scoring: after.scoring })
+      .set({ sourceLocale: after.source_locale, baseLocale: after.base_locale, targetLocales: after.target_locales, scoring: after.scoring, ragMode: after.rag_mode })
       .where(eq(schema.projects.id, project.id));
     if (before.source_locale !== after.source_locale) await writePodVersion(tx, project, state.pods, after.source_locale);
     await appendAudit(tx, { projectId: project.id, ownerId: actor.ownerId, actorUserId: actor.actorUserId, event: "settings_updated", payload: { before, after } });

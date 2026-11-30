@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { schema, type Db, type DbOrTx } from "@crm/db";
-import type { AiCallRecord, BlobStore, CandidateGenerator, ImageRenderer, TextModel } from "../ports.js";
+import type { AiCallRecord, BlobStore, CandidateGenerator, Embedder, ImageRenderer, TextModel } from "../ports.js";
 import type { JobRow } from "../queue.js";
 import type { ProjectRow } from "../project-tx.js";
 
@@ -16,6 +16,8 @@ export interface JobDeps {
   verifier?: TextModel | null;
   /** 채점(R-07). 켜 둔 경우 생성 직후 후보마다 자동 채점 */
   scorer?: TextModel | null;
+  /** 과거 승인 검색(F-14) 임베딩. RAG를 켰는데 과거 기록이 있고 이것이 없으면 "제공자 미설정"으로 실패 */
+  embedder?: Embedder | null;
 }
 
 /** 과금된 AI 호출 기록. 결과를 버리더라도 남도록 별도로 즉시 저장합니다(4.7). */

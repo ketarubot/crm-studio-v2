@@ -13,6 +13,7 @@ import { NewProjectPage } from "./pages/NewProject";
 import { ProjectIndex, ProjectStepPage } from "./pages/ProjectPages";
 import { useProject } from "./hooks";
 import { ProjectsPage } from "./pages/Projects";
+import { ReportsPage } from "./pages/Reports";
 import { local } from "./store";
 import type { User } from "./types";
 
@@ -61,10 +62,11 @@ const authed = createRoute({ getParentRoute: () => rootRoute, id: "authed", comp
 const homeRoute = createRoute({ getParentRoute: () => authed, path: "/", component: Home });
 const projectsRoute = createRoute({ getParentRoute: () => authed, path: "/projects", component: ProjectsPage });
 const newRoute = createRoute({ getParentRoute: () => authed, path: "/new", component: NewProjectPage });
+const reportsRoute = createRoute({ getParentRoute: () => authed, path: "/reports", component: ReportsPage });
 const projectRoute = createRoute({ getParentRoute: () => authed, path: "/p/$id", component: ProjectIndex });
 const stepRoute = createRoute({ getParentRoute: () => authed, path: "/p/$id/$step", component: ProjectStepPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, authed.addChildren([homeRoute, projectsRoute, newRoute, projectRoute, stepRoute])]);
+const routeTree = rootRoute.addChildren([loginRoute, authed.addChildren([homeRoute, projectsRoute, newRoute, reportsRoute, projectRoute, stepRoute])]);
 const router = createRouter({ routeTree, basepath: BASE || "/", defaultNotFoundComponent: () => <p className="page-single">찾을 수 없는 화면입니다.</p> });
 
 declare module "@tanstack/react-router" {

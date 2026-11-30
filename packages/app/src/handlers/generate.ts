@@ -15,6 +15,8 @@ import { JobSupersededError, assertJobCurrent, completeJob, setProgress, type Jo
 import { loadProjectState, toEngineSnapshot, type ProjectState } from "../snapshot.js";
 import { refreshListStatus } from "../projects.js";
 import { autoScoreCandidates } from "../scoring.js";
+import { prepareRag, type RagInfo } from "../rag.js";
+import type { RagMode } from "@crm/domain";
 import { type JobDeps, loadJobProject, lockJobProject, recordAiCalls } from "./common.js";
 
 /** 현재 입력으로 계산한 그 단계의 지문(작업 시작·저장 시 비교용) */
@@ -92,7 +94,27 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
   let variants: GeneratedVariant[];
   let report: GenerationReport | undefined;
   let callCount = 0;
+  let ragInfo: RagInfo | null = null;
   try {
+    // 과거 승인 검색(F-14): 켜 둔 경우에만, 이 작업 안에서 동기화·검색
+    const rag = await prepareRag(
+      db,
+      deps.embedder,
+      {
+        mode: project.ragMode as RagMode,
+        ownerId: job.ownerId,
+        projectId: job.projectId,
+        stage,
+        locale: project.baseLocale,
+        count,
+        brief: project.brief as Record<string, unknown>,
+        selected,
+      },
+      async (calls) => {
+        await recordAiCalls(db, job, calls, { kind: "generation", id: generationId });
+      },
+    );
+    ragInfo = rag?.info ?? null;
     const out = await deps.generator.generate({
       stage,
       candidateCount: count,
@@ -106,6 +128,7 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
       feedback,
       rejectPatterns,
       reviewerFeedback: (ctx.generation_feedback as string | null | undefined) ?? null,
+      rag: rag?.prompt ?? null,
     });
     await recordAiCalls(db, job, out.calls, { kind: "generation", id: generationId });
     variants = out.variants;
@@ -157,6 +180,7 @@ export async function runGenerateJob(deps: JobDeps, job: JobRow): Promise<void> 
         completedAt: new Date(),
         timing: sql`jsonb_build_object('duration_ms', (extract(epoch from now() - ${schema.generations.createdAt}) * 1000)::int, 'calls', ${callCount}::int, 'rounds', ${report?.rounds ?? 1}::int)`,
         diversity: report?.diversity ?? null,
+        rag: ragInfo,
       })
       .where(and(eq(schema.generations.id, generationId), isNull(schema.generations.archivedAt)));
     await completeJob(tx, job, `${STAGE_LABEL[stage]} 후보를 만들었습니다.`);

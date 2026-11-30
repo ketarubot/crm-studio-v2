@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cookie from "@fastify/cookie";
+import { staticFiles } from "./static.js";
 import { z, ZodError } from "zod";
 import type { Db } from "@crm/db";
 import {
@@ -25,6 +26,11 @@ import {
   saveRubric,
   scoreTarget,
   scoresView,
+  errorLog,
+  promptExport,
+  qualityReport,
+  ragAbReport,
+  type PriceTable,
   aiRefix,
   confirmTranslation,
   fixSegment,
@@ -131,7 +137,11 @@ export interface AppDeps {
   scorer?: TextModel | null;
   /** 자유 배치 렌더링·가독성 캡처(Playwright). 없으면 503 */
   rasterizer?: PodRasterizer | null;
-  providers?: { text: boolean; vision: boolean; image: boolean };
+  providers?: { text: boolean; vision: boolean; image: boolean; embedding?: boolean };
+  /** 리포트 금액 환산용 단가표(F-43). 없으면 호출 수·토큰만 */
+  prices?: PriceTable | null;
+  /** 배포 때 함께 제공할 웹 빌드 폴더(apps/web/dist). 없으면 API만 */
+  webDist?: string | null;
   logError?: (err: unknown) => void;
 }
 
@@ -185,7 +195,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return reply.status(500).send({ error: MSG.internal, code: "internal" });
   });
 
-  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: MSG.notFound, code: "not_found" }));
+  const serveStatic = deps.webDist ? staticFiles(deps.webDist, config.basePath) : null;
+  app.setNotFoundHandler(async (req, reply) => {
+    if (serveStatic && (req.method === "GET" || req.method === "HEAD")) {
+      const file = await serveStatic(req.url);
+      if (file) return reply.header("content-type", file.type).header("cache-control", file.cache).header("x-content-type-options", "nosniff").send(file.body);
+    }
+    return reply.status(404).send({ error: MSG.notFound, code: "not_found" });
+  });
 
   const setSessionCookie = (reply: FastifyReply, token: string) =>
     reply.setCookie(SESSION_COOKIE, token, {
@@ -365,6 +382,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
         const r = await scoreTarget(db, deps.scorer ?? null, deps.blobs, deps.rasterizer ?? null, actorOf(req), req.params.id, req.body);
         return { ...r, scores: await scoresView(db, me(req).id, req.params.id) };
       });
+      // 보조·운영(F-38, F-39, F-43, F-44): 조회만, AI 호출 없음
+      api.get<{ Params: { id: string } }>("/projects/:id/errors", async (req) => errorLog(db, me(req).id, req.params.id));
+      api.get<{ Params: { id: string } }>("/projects/:id/prompts", async (req) => promptExport(db, me(req).id, req.params.id));
+      const scopeOf = (req: FastifyRequest) => {
+        const id = str((req.query as Record<string, unknown>).project_id);
+        return id || null;
+      };
+      api.get("/reports/quality", async (req) => qualityReport(db, me(req).id, { projectId: scopeOf(req), prices: deps.prices ?? null }));
+      api.get("/reports/rag-ab", async (req) => ragAbReport(db, me(req).id, { projectId: scopeOf(req) }));
       // 번역(R-15)
       const localeParams = (req: FastifyRequest) => req.params as { id: string; locale: string };
       api.get<{ Params: { id: string } }>("/projects/:id/translations", async (req) => translationView(db, me(req).id, req.params.id));

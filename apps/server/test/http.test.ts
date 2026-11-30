@@ -281,3 +281,42 @@ describe("5단계 경로", () => {
     expect(analyze.statusCode).toBe(503);
   });
 });
+
+describe("배포: 웹 빌드 제공과 하위 경로(F-45~F-47)", () => {
+  it("BASE_PATH 아래에서 정적 파일·SPA 대체, 빌드 폴더 밖은 막고 API 404는 JSON", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    const dist = mkdtempSync(join(tmpdir(), "crm-web-dist-"));
+    mkdirSync(join(dist, "assets"));
+    writeFileSync(join(dist, "index.html"), "<!doctype html><title>studio</title>");
+    writeFileSync(join(dist, "assets", "app-abc.js"), "console.log(1)");
+    const a = buildApp({
+      db: h.db,
+      config: { publicOrigin: ORIGIN, basePath: "/studio", bodyLimit: 64 * 1024, authBodyLimit: 4 * 1024, uploadBodyLimit: 8 * 1024 * 1024, trustProxy: false },
+      blobs: new LocalBlobStore(mkdtempSync(join(tmpdir(), "crm-http-blobs-"))),
+      webDist: dist,
+    });
+    const js = await a.inject({ method: "GET", url: "/studio/assets/app-abc.js" });
+    expect(js.statusCode).toBe(200);
+    expect(js.headers["content-type"]).toContain("text/javascript");
+    expect(js.headers["cache-control"]).toContain("immutable");
+    const spa = await a.inject({ method: "GET", url: "/studio/p/abc/order" });
+    expect(spa.body).toContain("<title>studio</title>");
+    expect(spa.headers["cache-control"]).toBe("no-cache");
+    const escape = await a.inject({ method: "GET", url: "/studio/..%2F..%2Fetc%2Fpasswd" });
+    expect(escape.body).not.toContain("root:");
+    expect((await a.inject({ method: "GET", url: "/other" })).statusCode).toBe(404);
+    const api404 = await a.inject({ method: "GET", url: "/studio/api/nope" });
+    expect(api404.statusCode).toBe(401);
+    expect((await a.inject({ method: "GET", url: "/studio/api/config" })).statusCode).toBe(200);
+    await a.close();
+  });
+
+  it("리포트·오류 기록 조회는 세션이 필요하고 AI를 부르지 않음", async () => {
+    const { cookie } = await signup();
+    expect((await get("/api/reports/quality")).statusCode).toBe(401);
+    const res = await get("/api/reports/quality", cookie);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().cost.calls).toBe(0);
+    expect((await get("/api/reports/rag-ab", cookie)).json().decision).toBe("hold");
+  });
+});

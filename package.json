@@ -17,7 +17,8 @@
     "test:unit": "vitest run --project domain",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/web/tsconfig.json --noEmit",
     "dev:web": "pnpm --filter @crm/web dev",
-    "build:web": "pnpm --filter @crm/web build"
+    "build:web": "pnpm --filter @crm/web build",
+    "start": "WEB_DIST=apps/web/dist pnpm --filter @crm/server start"
   },
   "devDependencies": {
     "@crm/app": "workspace:*",

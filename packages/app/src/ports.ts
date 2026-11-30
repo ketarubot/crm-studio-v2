@@ -69,12 +69,21 @@ export interface CandidateGeneratorInput {
   /** 전체 reject 패턴 */
   rejectPatterns: string[];
   reviewerFeedback: string | null;
+  /** 과거 승인 예시(F-14): 예시를 넣을 자리와 프롬프트 구간 */
+  rag?: { positions: number[]; section: string } | null;
 }
 
 export interface GenerationReport {
   diversity: DiversityReport;
   rounds: number;
   callCount: number;
+}
+
+/** 임베딩 모델(F-14). 묶음 하나 = 과금 호출 1건 */
+export interface Embedder {
+  readonly provider: string;
+  readonly model: string;
+  embed(texts: string[], purpose: string): Promise<{ vectors: number[][]; calls: AiCallRecord[] }>;
 }
 
 /** 단계 후보 생성기(4단계에서 실제 텍스트 제공자 어댑터로 구현) */

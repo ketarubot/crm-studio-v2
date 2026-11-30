@@ -756,3 +756,31 @@ export const auditEvents = pgTable(
   },
   (t) => [index("audit_project_idx").on(t.projectId, t.id), index("audit_project_event_idx").on(t.projectId, t.event, t.id)],
 );
+
+// ───────── 과거 승인 검색(F-14, 11단계에서 추가) ─────────
+
+/** 같은 소유자의 다른 프로젝트에서 모은 승인(approved)·주의(caution) 문서와 임베딩. 바뀐 문서만 다시 임베딩합니다. */
+export const ragDocuments = pgTable(
+  "rag_documents",
+  {
+    id: id(),
+    ownerId: uuid("owner_id").notNull().references(() => users.id),
+    projectId: uuid("project_id").notNull().references(() => projects.id),
+    kind: text("kind").notNull(),
+    stage: text("stage").notNull(),
+    locale: text("locale").notNull(),
+    persona: text("persona"),
+    sourceRef: text("source_ref").notNull(),
+    content: text("content").notNull(),
+    contentHash: text("content_hash").notNull(),
+    embedding: jsonb("embedding"),
+    model: text("model"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    retiredAt: ts("retired_at"),
+  },
+  (t) => [
+    index("rag_owner_idx").on(t.ownerId, t.stage, t.locale),
+    uniqueIndex("rag_active_uq").on(t.ownerId, t.sourceRef, t.contentHash).where(sql`${t.retiredAt} is null`),
+    check("rag_kind_chk", sql`${t.kind} in ('approved','caution')`),
+  ],
+);

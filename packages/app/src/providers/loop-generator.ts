@@ -47,6 +47,7 @@ export class LoopCandidateGenerator implements CandidateGenerator {
           ...(input.feedback[i] ? { feedback: input.feedback[i] } : {}),
           rejectPatterns: input.rejectPatterns,
           reviewerFeedback: input.reviewerFeedback,
+          ...(input.rag?.positions.includes(i) ? { rag: input.rag.section } : {}),
         }),
         async (c) => {
           const prev = lastOk.get(c.index);

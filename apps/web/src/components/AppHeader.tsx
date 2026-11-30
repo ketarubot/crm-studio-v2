@@ -20,6 +20,7 @@ export function AppHeader({ nickname, projectRunning }: { nickname: string; proj
       </p>
       <nav className="header-nav" aria-label="계정">
         <Link to="/projects">프로젝트 기록</Link>
+        <Link to="/reports">리포트</Link>
         <button
           type="button"
           className="btn-text"

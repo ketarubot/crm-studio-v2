@@ -12,6 +12,7 @@ import { FeaturesStage } from "./FeaturesStage";
 import { AssemblyStage } from "./AssemblyStage";
 import { FinalStage } from "./FinalStage";
 import { TranslationStage } from "./TranslationStage";
+import { ErrorLog, PromptExportButton } from "../components/ErrorLog";
 import { StageGuide } from "../components/StageGuide";
 import { RubricPanel } from "../components/Scoring";
 import { StageRail } from "../components/StageRail";
@@ -83,6 +84,12 @@ export function ProjectStepPage() {
         {step === "final" && <FinalStage p={p} />}
         {step === "translation" && <TranslationStage p={p} />}
         {!["setup", "pods", "features", "order", "copy", "image", "assembly", "final", "translation"].includes(step) && <LaterStep p={p} title={current.label} note={current.note} step={step} />}
+        {step === "image" && p.stages.find((s) => s.stage === "image")?.generation && (
+          <div className="actions">
+            <PromptExportButton p={p} />
+          </div>
+        )}
+        <ErrorLog p={p} />
       </main>
     </div>
   );
@@ -119,13 +126,14 @@ const receivedSummary = (p: ProjectView) =>
 function SetupStep({ p }: { p: ProjectView }) {
   const [locales, setLocales] = useState<LocaleDraft>({ source_locale: p.settings.source_locale, base_locale: p.settings.base_locale, target_locales: p.settings.target_locales });
   const [scoring, setScoring] = useState<ScoringDraft>({ enabled: p.settings.scoring.enabled, threshold: p.settings.scoring.threshold });
+  const [ragMode, setRagMode] = useState(p.settings.rag_mode);
   const [brief, setBrief] = useState<BriefDraft>(p.brief as BriefDraft);
   const [confirm, setConfirm] = useState<null | { title: string; body: string; run: () => void }>(null);
   const { setDirty } = useDirty();
   const settingsM = useProjectMutation(p.id, "/settings", "설정을 저장했습니다.");
   const briefM = useProjectMutation(p.id, "/brief", "페르소나를 저장했습니다.");
 
-  const settingsDirty = canonicalJson(locales) !== canonicalJson({ source_locale: p.settings.source_locale, base_locale: p.settings.base_locale, target_locales: p.settings.target_locales }) || canonicalJson(scoring) !== canonicalJson({ enabled: p.settings.scoring.enabled, threshold: p.settings.scoring.threshold });
+  const settingsDirty = canonicalJson(locales) !== canonicalJson({ source_locale: p.settings.source_locale, base_locale: p.settings.base_locale, target_locales: p.settings.target_locales }) || canonicalJson(scoring) !== canonicalJson({ enabled: p.settings.scoring.enabled, threshold: p.settings.scoring.threshold }) || ragMode !== p.settings.rag_mode;
   const briefDirty = canonicalJson(brief) !== canonicalJson(p.brief);
   useEffect(() => {
     setDirty(settingsDirty || briefDirty);
@@ -133,7 +141,7 @@ function SetupStep({ p }: { p: ProjectView }) {
   }, [settingsDirty, briefDirty, setDirty]);
 
   const saveSettings = () => {
-    const run = () => settingsM.mutate({ ...locales, scoring, expected_revision: p.revision });
+    const run = () => settingsM.mutate({ ...locales, scoring, rag_mode: ragMode, expected_revision: p.revision });
     const baseChanged = locales.source_locale !== p.settings.source_locale || locales.base_locale !== p.settings.base_locale;
     if (baseChanged && hasResults(p))
       return setConfirm({ title: "언어를 바꿀까요?", body: "원문 또는 베이스 언어를 바꾸면 모든 생성 단계의 결과와 선택이 이력으로 이동하고 최종 승인이 취소됩니다.", run });
@@ -170,6 +178,18 @@ function SetupStep({ p }: { p: ProjectView }) {
         <ScoringForm value={scoring} onChange={setScoring} />
         {scoring.enabled && <RubricPanel selected={p.settings.scoring.rubric_id} onSelect={(id) => settingsM.mutate({ scoring: { rubric_id: id } })} />}
         <p className="section-note">채점 기준은 계정에 저장되어 프로젝트끼리 함께 씁니다.</p>
+        <h2 id="sec-rag">과거 승인 검색</h2>
+        <label className="inline-select">
+          <span className="muted">과거 승인 예시</span>
+          <select value={ragMode} onChange={(e) => setRagMode(e.target.value)}>
+            <option value="off">끄기</option>
+            <option value="on">모든 후보에 넣기</option>
+            <option value="ab">일부 후보에만 넣어 비교(A/B)</option>
+          </select>
+        </label>
+        <p className="section-note">
+          내 다른 프로젝트에서 고른 후보와 반려·수정 의견을 같은 언어끼리 찾아 생성 프롬프트에 참고로 붙입니다. 생성할 때 임베딩 호출이 추가되고(새 문서 64개당 1번 + 검색 1번), 과거 기록이 없으면 건너뜁니다. A/B 결과는 리포트에서 봅니다.
+        </p>
         <div className="actions">
           <button type="button" className="btn btn-primary" disabled={!settingsDirty || settingsM.isPending} onClick={saveSettings}>
             설정 저장

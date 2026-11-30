@@ -196,6 +196,8 @@ export interface PromptExtras {
   reviewerFeedback?: string | null;
   /** 검증 수정 지시 */
   fixes?: string[];
+  /** 과거 승인 예시 구간(F-14, 예시 자리에만) */
+  rag?: string | null;
 }
 
 function personaText(b: GenContext["brief"]): string {
@@ -244,6 +246,7 @@ export function buildCandidatePrompt(ctx: GenContext, index: number, extras: Pro
   if (ctx.stage === "order" && ctx.allowedOrders?.length) {
     parts.push(`[허용 순서 목록] 이 중 하나를 고르세요. 이 전략에 맞는 추천: ${index + 1}번\n${ctx.allowedOrders.map((o, i) => `${i + 1}. ${o.join(" > ")}`).join("\n")}`);
   }
+  if (extras.rag) parts.push(extras.rag);
   if (extras.fixes?.length) parts.push(`[검증 수정 지시] 이전 출력의 문제를 고치세요.\n${extras.fixes.map((f) => `- ${f}`).join("\n")}`);
 
   const selected = [

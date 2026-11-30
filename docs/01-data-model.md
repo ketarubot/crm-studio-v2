@@ -438,3 +438,6 @@ IX `(project_id, id)`, IX `(project_id, event, id)`.
 | 단계 지문에 원문·베이스 언어 포함 (3단계) | §3 단계 지문 입력에 `[source_locale, base_locale]` 추가 | 원문·베이스 언어 변경은 구조 변경처럼 모든 단계를 무효화(사용자 결정 2026-11-30). 무효화 변경 종류 `base_locale_changed` 추가 |
 | `PodTemplate.layout_hint` (3단계) | POD 구조에 처음 배치(R-12) 값 | 예제·프리셋이 "배치까지 채운" 프로젝트를 만들 수 있게(R-05). 조립을 처음 만들 때 씀 |
 | 예제 프로젝트 채점 기준 | 계정에 프리셋 채점 기준을 1개 만들어 재사용(`rubrics.preset_key`) | R-05 "채점 기준이 채워진" 예제. 채점 사용은 기본값대로 꺼짐 |
+| `rag_documents` (11단계) | 과거 승인 검색(F-14) 색인. 소유자·원본 프로젝트·`kind`(approved/caution)·단계·로케일·페르소나·`source_ref`(selection:/feedback:)·내용·내용 해시·임베딩(JSONB 숫자 배열)·모델. 닫힘 1회(`retired_at`), 활성 행은 `(owner_id, source_ref, content_hash)` 유일 | 원본(선택·피드백)과 내용 해시로 비교해 바뀐 문서만 임베딩. 생성 작업 안에서만 동기화하고, 원본이 사라지거나 임베딩 모델이 바뀌면 닫음. 문서 수가 적어 코사인은 앱에서 계산(pgvector 미사용) |
+| `generations.rag` 내용 (11단계) | `{mode, arms, examples[{id,kind,score}], indexed, retired, embed_calls, skipped}` | ab 배정은 화면에 보이지 않고 F-44 리포트에서만 씀 |
+| `projects.rag_mode` 변경 | 설정 API로 바꾸며 단계 지문에 넣지 않음(무효화 없음) | 예시는 참고 자료일 뿐 입력 사실이 아님 |
