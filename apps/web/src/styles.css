@@ -149,12 +149,26 @@ table td {
   gap: calc(var(--space) * 2);
   flex-wrap: wrap;
 }
-.header-nav a {
+/* 헤더 메뉴: 링크와 버튼을 같은 모양으로, 지금 화면은 굵게 + 교정 파랑 밑줄 */
+.header-link {
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 4px 0;
   color: var(--ink);
   text-decoration: none;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
 }
-.header-nav a:hover {
-  text-decoration: underline;
+.header-link:hover {
+  border-bottom-color: var(--rule);
+}
+.header-link[aria-current="page"] {
+  font-weight: 650;
+  border-bottom-color: var(--proof);
+}
+.header-logout {
+  color: var(--ink-2);
 }
 .who {
   color: var(--ink-3);
@@ -1056,6 +1070,15 @@ fieldset {
 .copy-slot {
   white-space: pre-line;
 }
+/* 슬롯 이름 라벨: 내용보다 작고 흐리게, 줄 맨 앞에 */
+.slot-tag {
+  display: block;
+  font-size: var(--fs-xs, 12px);
+  font-weight: 500;
+  color: var(--ink-3);
+  letter-spacing: 0;
+  margin-top: 4px;
+}
 .copy-headline {
   font-weight: 650;
   font-size: var(--fs-md);
@@ -1824,7 +1847,9 @@ label.btn {
   font-weight: 600;
   border-bottom-color: var(--rule);
 }
-.report-table td.num {
+.report-table td.num,
+.report-table thead th:not(:first-child) {
+  /* 숫자 열은 제목도 숫자와 같이 오른쪽 정렬(첫 열만 이름) */
   text-align: right;
 }
 @media (max-width: 640px) {
@@ -1833,5 +1858,92 @@ label.btn {
   }
   .report-grid dd {
     margin-bottom: var(--space);
+  }
+}
+
+/* 좁은 화면: 헤더를 두 줄(브랜드·저장 상태 / 메뉴)로 */
+@media (max-width: 640px) {
+  .app-header {
+    gap: 4px 12px;
+    padding: 10px var(--gutter);
+  }
+  .header-nav {
+    width: 100%;
+    gap: 14px;
+    font-size: var(--fs-sm);
+  }
+  .who {
+    display: none;
+  }
+  .header-logout {
+    margin-left: auto;
+  }
+}
+
+/* 프로젝트 목록 검색·정렬 */
+.list-tools {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.list-tools label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-sm);
+  color: var(--ink-2);
+}
+.list-tools input {
+  min-width: 240px;
+}
+.list-tools select {
+  width: auto;
+}
+
+/* 알림 영역 둘(오류·일반). display: contents는 일부 브라우저에서 역할(alert)을 지우므로 쓰지 않음 */
+.toast-region {
+  display: grid;
+  gap: 8px;
+}
+
+/* 도움말: 용어·단축키 목록 */
+.term-list {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+.term-list > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 16px;
+}
+.term-list dt {
+  font-weight: 650;
+}
+.term-list dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+kbd {
+  font: inherit;
+  font-size: var(--fs-sm);
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--sheet);
+}
+.candidate:focus {
+  outline: 2px solid var(--proof);
+  outline-offset: 2px;
+}
+.edit-line .btn-text {
+  margin-left: 8px;
+}
+@media (max-width: 640px) {
+  .term-list > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }

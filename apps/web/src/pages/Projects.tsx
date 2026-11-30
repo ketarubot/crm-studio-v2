@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PERSONA_PRESETS } from "@crm/domain";
@@ -23,9 +24,26 @@ const STATUS_LABEL: Record<string, string> = {
 const personaLabel = (k: string | null) => PERSONA_PRESETS.find((p) => p.key === k)?.label ?? (k === "custom" ? "직접 작성" : "-");
 const fmt = (iso: string) => new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
 
-/** 프로젝트 기록(F-04): 최근 수정순 */
+type Sort = "updated" | "created" | "name";
+const SORTS: [Sort, string][] = [
+  ["updated", "최근 수정순"],
+  ["created", "최근 만든 순"],
+  ["name", "제품 이름순"],
+];
+const nameOf = (p: ProjectListItem) => (p.product_names.length ? p.product_names.join(", ") : "제품 없음");
+
+/** 프로젝트 기록(F-04): 기본은 최근 수정순, 제품 이름으로 찾기 */
 export function ProjectsPage() {
   const q = useQuery({ queryKey: ["projects"], queryFn: () => api.get<{ projects: ProjectListItem[] }>("/projects") });
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort>("updated");
+  const all = q.data?.projects ?? [];
+  const needle = query.trim().toLowerCase();
+  const shown = all
+    .filter((p) => !needle || nameOf(p).toLowerCase().includes(needle) || personaLabel(p.persona).toLowerCase().includes(needle))
+    .sort((a, b) =>
+      sort === "name" ? nameOf(a).localeCompare(nameOf(b), "ko") : sort === "created" ? b.created_at.localeCompare(a.created_at) : b.updated_at.localeCompare(a.updated_at),
+    );
   return (
     <main className="page-single" aria-labelledby="projects-title">
       <div className="page-head">
@@ -44,7 +62,31 @@ export function ProjectsPage() {
           </Link>
         </div>
       )}
-      {q.data && q.data.projects.length > 0 && (
+      {all.length > 0 && (
+        <div className="list-tools">
+          <label>
+            찾기
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="제품 이름이나 페르소나" />
+          </label>
+          <label>
+            정렬
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              {SORTS.map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {needle && (
+            <p className="muted small" role="status">
+              {all.length}개 중 {shown.length}개
+            </p>
+          )}
+        </div>
+      )}
+      {all.length > 0 && shown.length === 0 && <p className="empty">"{query.trim()}"에 맞는 프로젝트가 없습니다.</p>}
+      {shown.length > 0 && (
         <table className="table-list">
           <thead>
             <tr>
@@ -55,11 +97,11 @@ export function ProjectsPage() {
             </tr>
           </thead>
           <tbody>
-            {q.data.projects.map((p) => (
+            {shown.map((p) => (
               <tr key={p.id}>
                 <td>
                   <Link to="/p/$id" params={{ id: p.id }}>
-                    {p.product_names.length ? p.product_names.join(", ") : "제품 없음"}
+                    {nameOf(p)}
                   </Link>
                 </td>
                 <td>{personaLabel(p.persona)}</td>

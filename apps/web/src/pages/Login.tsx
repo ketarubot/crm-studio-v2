@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FIELD_HELP, validateNickname, validatePassword } from "@crm/domain";
 import { api, ApiError } from "../api";
 import { Field } from "../components/Field";
@@ -15,6 +15,8 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  // 이미 로그인한 상태로 로그인 화면에 오면 첫 화면으로 보냄
+  const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<{ user: unknown }>("/auth/me").then((r) => r.user), retry: false });
   const qc = useQueryClient();
 
   const submit = async (e: React.FormEvent) => {
@@ -44,6 +46,7 @@ export function LoginPage() {
     setNickState(r ? (r.available ? "사용할 수 있는 닉네임입니다." : "이미 사용 중인 닉네임입니다.") : "확인하지 못했습니다. 다시 시도하세요.");
   };
 
+  if (me.data) return <Navigate to="/" replace />;
   return (
     <div className="login-page">
       <main className="login" aria-labelledby="login-title">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Navigate, useParams } from "@tanstack/react-router";
+import { useStepShortcuts } from "../shortcuts";
+import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACTIVE_JOB, useProject } from "../hooks";
 import { PERSONA_PRESETS, PRODUCT_CATEGORIES, canonicalJson, type PodTemplate } from "@crm/domain";
@@ -55,6 +56,9 @@ function ProjectError({ error }: { error: unknown }) {
   return (
     <main className="page-single">
       <p className="notice notice-error">{error instanceof Error ? error.message : "프로젝트를 불러오지 못했습니다."}</p>
+      <p>
+        <Link to="/projects">프로젝트 기록으로 돌아가기</Link>
+      </p>
     </main>
   );
 }
@@ -65,10 +69,11 @@ export function ProjectStepPage() {
   useEffect(() => {
     if (q.data) local.setLastProject(q.data.id);
   }, [q.data]);
+  const steps = q.data ? buildSteps(q.data) : null;
+  useStepShortcuts(id, steps, step);
   if (q.isError) return <ProjectError error={q.error} />;
-  if (!q.data) return <p role="status">불러오는 중입니다.</p>;
+  if (!q.data || !steps) return <p role="status">불러오는 중입니다.</p>;
   const p = q.data;
-  const steps = buildSteps(p);
   const current = steps.find((s) => s.key === step);
   if (!current) return <Navigate to="/p/$id/$step" params={{ id, step: startStep(p) }} replace />;
   return (

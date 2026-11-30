@@ -264,17 +264,7 @@ export function AssemblyStage({ p }: { p: ProjectView }) {
         ))}
       </ol>
 
-      <details className="history">
-        <summary>조립에서 고친 내용 ({asm.edits.length})</summary>
-        <ul className="plain-list">
-          {asm.edits.map((e) => (
-            <li key={e.id} className="small">
-              <span className="muted">{new Date(e.at).toLocaleString("ko-KR")}</span> {e.target} · {e.field} {e.reviewer ? `(${e.reviewer})` : ""}
-              {typeof e.after === "string" && <span>: {String(e.after).slice(0, 80)}</span>}
-            </li>
-          ))}
-        </ul>
-      </details>
+      <EditHistory asm={asm} busy={edit.isPending} onRevert={(ops) => edit.mutate(ops)} />
     </>
   );
 }
@@ -452,7 +442,7 @@ function CopySlotEditor({ p, s, send }: { p: ProjectView; s: SlotV; send: (ops: 
     mutationFn: () => api.post<{ text: string }>(`/projects/${p.id}/assembly/suggest`, { slot_key: s.slot_key, instruction }),
     onSuccess: (r) => {
       setText(r.text);
-      toast.info("AI 제안을 입력란에 채웠습니다. 확인한 뒤 저장하세요.");
+      toast.info("AI 제안을 입력란에 채웠습니다. 확인한 뒤 저장을 누르세요.");
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "AI 제안을 받지 못했습니다."),
   });
@@ -463,11 +453,12 @@ function CopySlotEditor({ p, s, send }: { p: ProjectView; s: SlotV; send: (ops: 
         help={{ label: `${roleLabel(s.role)}${s.item_index > 0 ? ` (카드 ${s.item_index + 1})` : ""}${s.edited ? " · 고침" : ""}`, help: s.source_text ? `원문: ${s.source_text}` : "원문 없음" }}
         error={s.policy_issues[0] ?? null}
       >
-        {(f) => <textarea {...f} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />}
+        {(f) => <textarea {...f} rows={1} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => dirty && send([{ op: "copy", slot_key: s.slot_key, text }])} />}
       </Field>
       <div className="panel-row">
+        {/* 입력란을 벗어나면 저장(메일 제목과 같은 방식). AI 제안처럼 입력란 밖에서 채운 값은 저장 버튼으로 */}
         <button type="button" className="btn btn-small" disabled={!dirty} onClick={() => send([{ op: "copy", slot_key: s.slot_key, text }])}>
-          저장
+          {dirty ? "저장" : "저장됨"}
         </button>
         {s.copy_candidates.length > 0 && (
           <label className="inline-select">
@@ -651,5 +642,91 @@ function FreeEditor({ p, pod, send }: { p: ProjectView; pod: PodV; send: (ops: u
         </button>
       </div>
     </div>
+  );
+}
+
+const FIELD_LABEL: Record<string, string> = {
+  text: "카피",
+  order: "POD 순서",
+  image: "이미지",
+  crop: "자르기",
+  width_pct: "이미지 크기",
+  layout: "배치",
+  free_layers: "자유 배치",
+  alt_text: "대체 텍스트",
+  links: "링크",
+};
+
+/** 편집 기록의 대상(슬롯 키·POD id)을 화면 이름으로 */
+function targetLabel(asm: AssemblyV, target: string): string {
+  if (target === "$order") return "전체";
+  if (target === "$subject") return "메일 제목";
+  const pod = asm.pods.find((p) => p.pod_id === target);
+  if (pod) return pod.label;
+  for (const p of asm.pods) {
+    const sl = p.slots.find((x) => x.slot_key === target);
+    if (sl) return `${p.label} ${roleLabel(sl.role)}${sl.item_index > 0 ? ` (카드 ${sl.item_index + 1})` : ""}`;
+  }
+  return "삭제된 항목";
+}
+
+type EditV = AssemblyV["edits"][number];
+
+/** 기존 조립 수정 op로 이전 값을 되돌리는 방법. 되돌릴 수 없는 종류(이미지 교체·링크)는 null */
+function revertOps(e: EditV): unknown[] | null {
+  const b = e.before as Record<string, unknown> | string | number | string[] | null;
+  switch (e.field) {
+    case "text":
+      return typeof b === "string" ? [{ op: "copy", slot_key: e.target, text: b }] : null;
+    case "order":
+      return Array.isArray(b) ? [{ op: "order", order: b }] : null;
+    case "crop":
+      return [{ op: "image_crop", slot_key: e.target, crop: b ?? null }];
+    case "width_pct":
+      return [{ op: "image_width", slot_key: e.target, width_pct: typeof b === "number" ? b : 100 }];
+    case "layout":
+      return b && typeof b === "object" && !Array.isArray(b) ? [{ op: "layout", pod_id: e.target, ...b }] : null;
+    case "alt_text":
+      return [{ op: "alt", pod_id: e.target, text: typeof b === "string" ? b : "" }];
+    case "free_layers":
+      return b && typeof b === "object" && !Array.isArray(b) ? [{ op: "free_layers", pod_id: e.target, ...b }] : null;
+    default:
+      return null;
+  }
+}
+
+/** 조립에서 고친 내용. 같은 항목의 가장 최근 수정만 되돌릴 수 있고, 되돌리기도 새 수정으로 기록됩니다. */
+function EditHistory({ asm, busy, onRevert }: { asm: AssemblyV; busy: boolean; onRevert: (ops: unknown[]) => void }) {
+  const latest = new Set<string>();
+  const seen = new Set<string>();
+  for (const e of [...asm.edits].sort((x, y) => y.at.localeCompare(x.at))) {
+    const key = `${e.target}|${e.field}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      latest.add(e.id);
+    }
+  }
+  const show = (v: unknown) => (typeof v === "string" ? v.slice(0, 80) : null);
+  return (
+    <details className="history">
+      <summary>조립에서 고친 내용 ({asm.edits.length})</summary>
+      <ul className="plain-list">
+        {asm.edits.map((e) => {
+          const ops = latest.has(e.id) ? revertOps(e) : null;
+          return (
+            <li key={e.id} className="small edit-line">
+              <span className="muted">{new Date(e.at).toLocaleString("ko-KR")}</span> {targetLabel(asm, e.target)} · {FIELD_LABEL[e.field] ?? e.field}
+              {e.reviewer ? ` (${e.reviewer})` : ""}
+              {show(e.after) !== null && <span>: {show(e.after)}</span>}
+              {ops && (
+                <button type="button" className="btn-text small" disabled={busy} onClick={() => onRevert(ops)}>
+                  {show(e.before) !== null ? `이전 값("${show(e.before)!.slice(0, 20)}")으로 되돌리기` : "이전 값으로 되돌리기"}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }

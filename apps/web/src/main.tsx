@@ -1,7 +1,7 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, RouterProvider, createRootRoute, createRoute, createRouter, useNavigate, useParams } from "@tanstack/react-router";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./styles.css";
 import { api, ApiError, BASE } from "./api";
@@ -15,6 +15,8 @@ import { ProjectIndex, ProjectStepPage } from "./pages/ProjectPages";
 import { useProject } from "./hooks";
 import { ProjectsPage } from "./pages/Projects";
 import { ReportsPage } from "./pages/Reports";
+import { HelpPage } from "./pages/Help";
+import { useGlobalShortcuts } from "./shortcuts";
 import { local } from "./store";
 import type { User } from "./types";
 
@@ -32,6 +34,7 @@ function AuthedLayout() {
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { id?: string };
   const project = useProject(params.id ?? "");
+  useGlobalShortcuts();
   useEffect(() => {
     if (me.error instanceof ApiError && me.error.status === 401) void navigate({ to: "/login" });
   }, [me.error, navigate]);
@@ -65,11 +68,20 @@ const homeRoute = createRoute({ getParentRoute: () => authed, path: "/", compone
 const projectsRoute = createRoute({ getParentRoute: () => authed, path: "/projects", component: ProjectsPage });
 const newRoute = createRoute({ getParentRoute: () => authed, path: "/new", component: NewProjectPage });
 const reportsRoute = createRoute({ getParentRoute: () => authed, path: "/reports", component: ReportsPage });
+const helpRoute = createRoute({ getParentRoute: () => authed, path: "/help", component: HelpPage });
 const projectRoute = createRoute({ getParentRoute: () => authed, path: "/p/$id", component: ProjectIndex });
 const stepRoute = createRoute({ getParentRoute: () => authed, path: "/p/$id/$step", component: ProjectStepPage });
 
-const routeTree = rootRoute.addChildren([loginRoute, authed.addChildren([homeRoute, projectsRoute, newRoute, reportsRoute, projectRoute, stepRoute])]);
-const router = createRouter({ routeTree, basepath: BASE || "/", defaultNotFoundComponent: () => <p className="page-single">찾을 수 없는 화면입니다.</p> });
+const routeTree = rootRoute.addChildren([loginRoute, authed.addChildren([homeRoute, projectsRoute, newRoute, reportsRoute, helpRoute, projectRoute, stepRoute])]);
+const router = createRouter({ routeTree, basepath: BASE || "/", defaultNotFoundComponent: () => (
+    <main className="page-single">
+      <p>찾을 수 없는 화면입니다. 주소를 확인하세요.</p>
+      <p>
+        <Link to="/projects">프로젝트 기록으로 가기</Link>
+      </p>
+    </main>
+  ),
+});
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -329,6 +329,12 @@ function OrderContent({ p, order }: { p: ProjectView; order: string[] }) {
   );
 }
 
+/** 후보 카드에서 어느 문구가 어느 슬롯인지 보여 주는 작은 라벨(예: "헤드라인 · 카드 2") */
+function slotTag(s: FlatSlot): string {
+  const role = COPY_ROLES.find((r) => r.key === s.role)?.label ?? "문구";
+  return s.item_index > 0 ? `${role} · 카드 ${s.item_index + 1}` : role;
+}
+
 function CopyContent({ p, payload }: { p: ProjectView; payload: Record<string, unknown> }) {
   const slots = (payload.slots ?? {}) as Record<string, string>;
   return (
@@ -344,6 +350,7 @@ function CopyContent({ p, payload }: { p: ProjectView; payload: Record<string, u
             .map((s) =>
               isGeneratedCopySlot(s) ? (
                 <p key={s.slot_key} className={`copy-slot copy-${s.role}`}>
+                  <span className="slot-tag">{slotTag(s)}</span>
                   {slots[s.slot_key] ?? ""}
                   <span className="count num">
                     {textLength(slots[s.slot_key] ?? "", p.settings.base_locale)}/{s.max_length}자
@@ -351,7 +358,8 @@ function CopyContent({ p, payload }: { p: ProjectView; payload: Record<string, u
                 </p>
               ) : (
                 <p key={s.slot_key} className="copy-slot copy-fixed">
-                  {s.source_text} <span className="muted">(원문 그대로)</span>
+                  <span className="slot-tag">{slotTag(s)}</span>
+                  {s.source_text}
                 </p>
               ),
             )}
@@ -412,15 +420,22 @@ function CandidateColumn({
   };
 
   return (
-    <article className={`candidate${selected ? " candidate-selected" : ""}`} aria-labelledby={`${v.id}-t`}>
+    <article className={`candidate${selected ? " candidate-selected" : ""}`} aria-labelledby={`${v.id}-t`} tabIndex={-1}>
       <header>
         <p className="candidate-no">
           {LETTER[v.position]}
           {selected && <span className="badge">선택됨</span>}
           {v.edited_from_id && <span className="badge badge-quiet">수정본</span>}
         </p>
-        <h3 id={`${v.id}-t`}>{v.title}</h3>
-        <p className="muted">전략: {v.strategy}</p>
+        {/* 제목이 비었거나 "1안"처럼 번호와 같으면 전략 이름을 제목으로 씁니다(같은 말 반복 방지). */}
+        {v.title.trim() && v.title.trim() !== LETTER[v.position] ? (
+          <>
+            <h3 id={`${v.id}-t`}>{v.title}</h3>
+            <p className="muted">전략: {v.strategy}</p>
+          </>
+        ) : (
+          <h3 id={`${v.id}-t`}>{v.strategy || LETTER[v.position]}</h3>
+        )}
       </header>
       {stage === "order" ? (
         <OrderContent p={p} order={v.payload.order as string[]} />

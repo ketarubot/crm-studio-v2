@@ -34,8 +34,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ info, error, sessionErrors }}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
+      {/* 일반 알림은 polite(status), 오류는 즉시 읽히는 alert 영역. 두 영역은 늘 있어야 화면 낭독기가 변화를 알립니다. */}
+      <div className="toasts">
+        <div className="toast-region" role="alert">
+          {toasts.filter((t) => t.kind === "error").map(renderToast)}
+        </div>
+        <div className="toast-region" role="status" aria-live="polite">
+          {toasts.filter((t) => t.kind === "info").map(renderToast)}
+        </div>
+      </div>
+    </Ctx.Provider>
+  );
+
+  function renderToast(t: Toast) {
+    return (
           <div key={t.id} className={`toast toast-${t.kind}`}>
             <p>{t.text}</p>
             {t.kind === "error" && (
@@ -49,8 +61,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               </div>
             )}
           </div>
-        ))}
-      </div>
-    </Ctx.Provider>
-  );
+    );
+  }
 }
