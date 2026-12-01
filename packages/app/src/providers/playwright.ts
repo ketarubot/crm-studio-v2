@@ -221,7 +221,9 @@ export class PlaywrightPageCapturer {
 
       let res;
       try {
-        res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: Math.min(25_000, limits.timeoutMs) });
+        // 응답이 오기 시작하면(commit) 진행합니다. 일부 네트워크에서는 막힌 하위 요청 때문에
+        // DOMContentLoaded가 수십 초 늦어지므로, 아래에서 상한을 두고 기다린 뒤 그대로 읽습니다.
+        res = await page.goto(url, { waitUntil: "commit", timeout: 20_000 });
       } catch {
         throw new CaptureError("페이지를 열 수 없습니다. 주소와 robots.txt 허용 여부를 확인하세요.");
       }
@@ -231,7 +233,12 @@ export class PlaywrightPageCapturer {
       if (!(await guard.allowNavigation(finalUrl)) || /\/(login|signin|account)\b/i.test(new URL(finalUrl).pathname)) {
         throw new CaptureError("허용하지 않는 주소(다른 도메인·로그인 페이지 등)로 이동해 수집을 멈췄습니다.");
       }
-      await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
+      // 본문이 채워질 때까지(최대 10초) 기다립니다. 문서가 끝나지 않아도 이미 받은 DOM으로 진행합니다.
+      await page
+        .waitForFunction("document.body && document.body.innerText.length > 200 && document.images.length > 0", undefined, { timeout: 10_000 })
+        .catch(() => undefined);
+      await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
       await page.evaluate(SCROLL_SCRIPT(limits.maxScrollHeight));
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
       const raw = (await page.evaluate(EXTRACT_SCRIPT(limits.maxSections))) as {
