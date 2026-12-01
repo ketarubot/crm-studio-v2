@@ -25,7 +25,9 @@ COPY . .
 RUN pnpm --filter @crm/web build
 
 FROM deps AS runtime
-# 자유 배치 렌더링·가독성 캡처용 Chromium(헤드리스, 네트워크 요청은 앱에서 막음)
+# 자유 배치 렌더링·가독성 캡처·URL 수집용 Chromium(헤드리스). 실행 사용자(node)도 찾도록
+# 사용자 홈(~/.cache)이 아닌 고정 경로에 설치합니다.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN pnpm --filter @crm/app exec playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
 COPY . .
 COPY --from=web /app/apps/web/dist /app/apps/web/dist

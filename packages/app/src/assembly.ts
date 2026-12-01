@@ -802,7 +802,7 @@ export async function aiReadabilityCheck(db: Db, blobs: BlobStore, model: TextMo
   } catch (err) {
     if (err instanceof ProviderError) {
       await recordCalls(db, actor, project.id, "readability", "assembly_pod", null, err.calls);
-      throw new AppError(err.kind === "rate_limited" ? 429 : 502, err.message, err.kind);
+      throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
     }
     throw err;
   }
@@ -855,7 +855,7 @@ export async function suggestAssembly(db: Db, model: TextModel | null, actor: Ac
   } catch (err) {
     if (err instanceof ProviderError) {
       await recordCalls(db, actor, project.id, "suggest.assembly", "assembly", asm.id, err.calls);
-      throw new AppError(err.kind === "rate_limited" ? 429 : 502, err.message, err.kind);
+      throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
     }
     throw err;
   }

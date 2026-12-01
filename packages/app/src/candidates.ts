@@ -292,7 +292,7 @@ export async function suggestCandidate(db: Db, model: TextModel | null, actor: A
   } catch (err) {
     if (err instanceof ProviderError) {
       await record(err.calls);
-      throw new AppError(err.kind === "rate_limited" ? 429 : 502, err.message, err.kind);
+      throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
     }
     throw err;
   }

@@ -422,7 +422,7 @@ IX `(project_id, id)`, IX `(project_id, event, id)`.
 - 기본 경로 `/api`. 하위 경로 배포 시 `BASE_PATH` 접두.
 - 읽기 `GET`, 변경 `POST`(Origin 검사). 변경 요청 본문에 `expected_revision`(선택). 응답은 항상 갱신된 **프로젝트 뷰**(서버가 계산한 판정 포함: 단계별 `available/expired/blocked_reason`, 승인 가능 여부와 남은 항목).
 - 작업 시작은 `202 {project, job}`. 진행은 `GET /api/projects/{id}` 폴링.
-- 오류는 `{error: "한국어 메시지", code?}`. 400 입력·순서 위반 · 401 미인증 · 403 Origin · 404 없음/남의 것 · 409 작업 중·revision 충돌·중복 · 413 본문 초과 · 429 · 502 · 503.
+- 오류는 `{error: "한국어 메시지", code?}`. 400 입력·순서 위반 · 401 미인증 · 403 Origin · 404 없음/남의 것 · 409 작업 중·revision 충돌·중복 · 413 본문 초과 · 429 · 503(제공자·수집 실패 포함. Cloudflare가 원 서버의 502·504를 자기 오류 페이지로 바꾸므로 502는 쓰지 않음).
 - 1·2단계 경로:
   - `POST /api/auth/signup|login|logout|check-nickname`, `GET /api/auth/me`
   - `GET|POST /api/projects`, `GET /api/projects/{id}`

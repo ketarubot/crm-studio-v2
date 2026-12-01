@@ -11,7 +11,11 @@ export class PlaywrightRasterizer implements PodRasterizer {
   private async getBrowser(): Promise<Browser> {
     if (!this.browser) {
       const { chromium } = await import("playwright");
-      this.browser = chromium.launch({ headless: true });
+      // 실행에 실패하면 다음 요청에서 다시 시도하도록 기억하지 않습니다.
+      this.browser = chromium.launch({ headless: true }).catch((err: unknown) => {
+        this.browser = null;
+        throw err;
+      });
     }
     return this.browser;
   }
@@ -168,7 +172,11 @@ export class PlaywrightPageCapturer {
   private async getBrowser(): Promise<Browser> {
     if (!this.browser) {
       const { chromium } = await import("playwright");
-      this.browser = chromium.launch({ headless: true });
+      // 실행에 실패하면 다음 요청에서 다시 시도하도록 기억하지 않습니다.
+      this.browser = chromium.launch({ headless: true }).catch((err: unknown) => {
+        this.browser = null;
+        throw err;
+      });
     }
     return this.browser;
   }

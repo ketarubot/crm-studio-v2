@@ -108,7 +108,7 @@ async function writeDraft(
 }
 
 const unwrapProvider = (err: unknown): never => {
-  if (err instanceof ProviderError) throw new AppError(err.kind === "rate_limited" ? 429 : 502, err.message, err.kind);
+  if (err instanceof ProviderError) throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
   throw err;
 };
 

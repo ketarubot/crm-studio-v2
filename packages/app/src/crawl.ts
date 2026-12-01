@@ -298,7 +298,7 @@ function imageCandidates(capture: PageCapture, imageHosts: string[], hints: Craw
 }
 
 const unwrapProvider = (err: unknown): never => {
-  if (err instanceof ProviderError) throw new AppError(err.kind === "rate_limited" ? 429 : err.kind === "not_configured" ? 503 : 502, err.message, err.kind);
+  if (err instanceof ProviderError) throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
   throw err;
 };
 
@@ -354,7 +354,7 @@ export async function collectFromUrl(db: Db, deps: CrawlDeps, ownerId: string, r
     } catch (err) {
       // 수집기가 내는 오류 문장은 검증된 한국어(CaptureError)만 보여 주고 나머지는 일반 문장으로
       const msg = err instanceof Error && err.name === "CaptureError" ? err.message : "페이지를 수집하지 못했습니다.";
-      throw new AppError(502, msg, "capture_failed");
+      throw new AppError(503, msg, "capture_failed");
     }
     captured = { ...result, robotsCheckedAt, fetchedAt: new Date() };
     deps.cache?.set(key, captured);

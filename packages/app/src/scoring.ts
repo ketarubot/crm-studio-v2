@@ -189,7 +189,7 @@ async function scoreOne(d: ScoreDeps, project: ProjectRow, actorUserId: string |
   } catch (err) {
     if (err instanceof ProviderError) {
       await recordCalls(db, project.ownerId, project.id, d.jobId ?? null, targetKind, variantId, err.calls);
-      throw new AppError(err.kind === "rate_limited" ? 429 : 502, err.message, err.kind);
+      throw new AppError(err.kind === "rate_limited" ? 429 : 503, err.message, err.kind);
     }
     throw err;
   }
