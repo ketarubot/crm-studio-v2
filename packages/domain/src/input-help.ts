@@ -46,7 +46,7 @@ export const FIELD_HELP = {
   podLocked: { label: "위치 고정", help: "", more: "켜면 순서 후보에서도 이 POD는 지금 자리에 있습니다." },
   podProducts: { label: "연결 제품", help: "", more: "이 POD에 나오는 제품. 카피 사실 검사와 이미지 생성의 기준이 됩니다." },
   copySource: { label: "원문", placeholder: "예: 최대 10% 결제일 할인 (11/1~11/30)", help: "최대 4000자", more: "제품 사실과 수치는 원문에서만 가져옵니다." },
-  copyMaxLength: { label: "최대 길이", help: "비우면 원문 길이", more: "한국어는 공백을 뺀 글자 수로 셉니다." },
+  copyMaxLength: { label: "최대 길이", help: "비우면 원문의 1.3배(최소 +4자)", more: "한국어는 공백을 뺀 글자 수로 셉니다. 원문 길이 그대로면 다르게 쓸 여지가 없어 여유를 둡니다." },
   imageAspect: { label: "비율", placeholder: "예: 4:3", help: "가로:세로" },
   imagePurpose: { label: "용도", help: "", more: "그래픽(제품 없음)은 제품 외형 검사를 하지 않습니다." },
   repeatCount: {

@@ -116,9 +116,9 @@ describe("언어·채점 설정(R-02, R-07)", () => {
     const v = await t.view();
     expect(stageOf(v, "order").status).toBe("ready");
     expect(v.pod_version).toBe(2);
-    // "최대 10% 결제일 할인": 한국어 정책(공백 제외) 10자 → en-US 정책(공백 포함) 13자
+    // "최대 10% 결제일 할인": 한국어 정책(공백 제외) 10자 → en-US 정책(공백 포함) 13자, 기본 최대 길이 = max(ceil(13×1.3), 13+4) = 17
     const body = v.slots.find((s) => s.slot_key === "pod_hero/0/body")!;
-    expect(body.max_length).toBe(13);
+    expect(body.max_length).toBe(17);
   });
 
   it("정책 파일 없는 로케일·대상에 베이스 언어 포함은 거부", async () => {

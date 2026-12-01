@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultMaxLength,
   PodTemplateSchema,
   candidateCount,
   flattenSlots,
@@ -40,9 +41,13 @@ describe("POD 구조", () => {
     expect(slots[1]!.source_text).toBe("첫째 카드");
     expect(slots[3]!.source_text).toBe("기본");
   });
-  it("max_length 기본값은 로케일 정책의 원문 길이(한국어: 공백 제외)", () => {
+  it("max_length 기본값은 원문 길이(로케일 정책, 한국어 공백 제외)의 1.3배·최소 +4자", () => {
     const slots = flattenSlots([pod("pod_a", { copy_slots: [{ id: "body", role: "body", source_text: "갤럭시 Z 폴드8" }] })], "ko-KR");
-    expect(slots[0]!.max_length).toBe(7);
+    expect(slots[0]!.max_length).toBe(11); // 7자 → max(ceil(9.1), 7+4) = 11
+    expect(defaultMaxLength(40)).toBe(52);
+    expect(defaultMaxLength(4)).toBe(8);
+    const fixed = flattenSlots([pod("pod_a", { copy_slots: [{ id: "body", role: "body", source_text: "갤럭시 Z 폴드8", max_length: 5 }] })], "ko-KR");
+    expect(fixed[0]!.max_length).toBe(5);
     expect(textLength("Galaxy Z", "en-US")).toBe(8);
   });
 });

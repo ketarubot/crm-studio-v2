@@ -96,6 +96,15 @@ export function validatePodStructure(pods: PodTemplate[], productKeys: string[])
   }
 }
 
+/**
+ * 카피 슬롯 최대 길이 기본값: 원문 길이의 1.3배, 최소 원문 + 4자(사용자 결정 2026-12-01, 00 문서의 "원문 길이"에서 바꿈).
+ * 원문 길이 그대로면 짧은 칸(CTA 4자 등)은 원문을 베끼는 것 말고는 쓸 수 없어 후보가 서로 같아졌습니다.
+ * 슬롯에 직접 정한 max_length가 있으면 그 값을 씁니다.
+ */
+export function defaultMaxLength(sourceLength: number): number {
+  return Math.max(1, Math.ceil(sourceLength * 1.3), sourceLength + 4);
+}
+
 /** 반복 카드를 펼쳐 슬롯 주소가 붙은 평면 목록을 만듭니다(A6). */
 export function flattenSlots(pods: PodTemplate[], locale: string): FlatSlot[] {
   const out: FlatSlot[] = [];
@@ -110,7 +119,7 @@ export function flattenSlots(pods: PodTemplate[], locale: string): FlatSlot[] {
         kind: "copy",
         role: s.role,
         source_text: source,
-        max_length: s.max_length ?? Math.max(1, textLength(source, locale)),
+        max_length: s.max_length ?? defaultMaxLength(textLength(source, locale)),
       });
     const pushImage = (s: z.infer<typeof ImageSlotSchema>, itemIndex: number) =>
       out.push({

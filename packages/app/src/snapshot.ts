@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, desc } from "drizzle-orm";
 import { schema, type DbOrTx } from "@crm/db";
 import {
+  flattenSlots,
   type EngineSnapshot,
   type FlatSlot,
   type InvalidationSnapshot,
@@ -98,7 +99,8 @@ export async function loadProjectState(tx: DbOrTx, project: ProjectRow): Promise
     project,
     podVersion: podRow?.version ?? 0,
     pods: (podRow?.pods ?? []) as PodTemplate[],
-    slots: (podRow?.slots ?? []) as FlatSlot[],
+    // 저장된 slots는 기록용입니다. 기본 길이 규칙이 바뀌어도 기존 프로젝트가 따르도록 POD 구조에서 다시 펼칩니다.
+    slots: podRow ? flattenSlots(podRow.pods as PodTemplate[], project.sourceLocale) : [],
     podContentHash: podRow?.contentHash ?? "",
     products,
     productRefKeys,

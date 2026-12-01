@@ -203,6 +203,20 @@ export function validateCandidate(c: Candidate, ctx: GenContext): string[] {
   return v;
 }
 
+/**
+ * AI 후보 생성 루프에서만 쓰는 검사: 생성 대상 슬롯의 절반 이상을 원문 그대로 옮기면 후보끼리 같아지므로 다시 쓰게 합니다.
+ * 사람이 고친 후보·선택 검증에는 쓰지 않습니다(사람은 원문을 그대로 둘 수 있음).
+ */
+export function sourceCopyProblem(c: Candidate, ctx: GenContext): string | null {
+  if (ctx.stage !== "copy") return null;
+  const slots = (c.payload.slots ?? {}) as Record<string, string>;
+  const gen = ctx.slots.filter(isGeneratedCopySlot);
+  const norm = (t: string) => t.replace(/\s+/g, "").normalize("NFC");
+  const copied = gen.filter((s) => typeof slots[s.slot_key] === "string" && norm(slots[s.slot_key]!) === norm(s.source_text ?? ""));
+  if (gen.length < 2 || copied.length * 2 < gen.length) return null;
+  return `원문을 그대로 옮긴 슬롯이 많습니다(${copied.length}/${gen.length}). 전략에 맞게 표현을 바꿔 다시 쓰세요: ${copied.slice(0, 6).map((s) => s.slot_key).join(", ")}`;
+}
+
 /** 다양성 비교에 쓰는 후보 요약 */
 export function diversityItem(stage: Stage, c: Candidate): unknown {
   if (stage === "order") return c.payload.order;
@@ -246,7 +260,9 @@ function structureText(ctx: GenContext): string {
       const slots = ctx.slots.filter((s) => s.pod_id === pod.id);
       const lines = slots.map((s) =>
         s.kind === "copy"
-          ? `  - ${s.slot_key}${isGeneratedCopySlot(s) ? ` (출력 키 ${outputKey(s.slot_key)})` : ""} [${s.role}${isGeneratedCopySlot(s) ? `, 최대 ${s.max_length}자` : ", 원문 그대로"}]: ${s.source_text ?? ""}`
+          ? isGeneratedCopySlot(s)
+            ? `  - ${s.slot_key} (출력 키 ${outputKey(s.slot_key)}) [${s.role}, 최대 ${s.max_length}자] 원문(사실 자료): "${s.source_text}"`
+            : `  - ${s.slot_key} [${s.role}, 출력하지 않음·원문 그대로]: "${s.source_text ?? ""}"`
           : `  - ${s.slot_key} (출력 키 ${outputKey(s.slot_key)}) [이미지 ${s.aspect_ratio}, ${s.purpose}, 장면 템플릿: ${sceneTemplatesFor(slotCategory(s, ctx.products)).join("|")}]`,
       );
       const prods = ctx.products.filter((p) => pod.products.includes(p.key)).map((p) => p.name);
@@ -265,6 +281,8 @@ export function buildCandidatePrompt(ctx: GenContext, index: number, extras: Pro
     "reason은 이 후보를 제안하는 이유를 100자 이내로 씁니다.",
     `소구 강도: ${INTENSITY_TEXT[ctx.brief.intensity]}`,
     ...(ctx.stage === "copy" ? copyPolicyRules(ctx.locale, ctx.trademarkMode) : []),
+    ...(ctx.stage === "copy" ? ["subject는 받는 사람이 받은편지함에서 보는 실제 메일 제목입니다. '구매 유도'·'캠페인'·'안내 메일' 같은 작업 설명이나 브리프의 목표 문구를 그대로 쓰지 않습니다."] : []),
+    ...(ctx.stage === "copy" ? ["원문을 그대로 옮기지 말고 전략에 맞게 다시 씁니다. 제품명·수치·기간·단위 표기는 원문 그대로 둡니다. 최대 글자 수 안에서 씁니다."] : []),
     ...(ctx.stage === "copy" ? ["slots에는 출력 키가 있는 슬롯을 하나도 빠짐없이 모두 씁니다. spec·legal 역할 슬롯과 원문이 없는 슬롯은 원문 그대로 쓰므로 출력하지 않습니다."] : []),
     ...(ctx.stage === "image" ? ["slots에는 모든 이미지 슬롯을 출력 키로 하나도 빠짐없이 씁니다."] : []),
     ...(ctx.stage === "image" ? [...IMAGE_PROMPT_RULES, "오버레이 카피 자리가 있는 POD는 그 영역을 비우고 디테일을 낮추라고 프롬프트에 씁니다.", "가상 과제용 비주얼입니다. 제품 전체가 보이게 합니다."] : []),
@@ -294,6 +312,10 @@ export function buildCandidatePrompt(ctx: GenContext, index: number, extras: Pro
     `[POD 구조와 원문]\n${structureText(ctx)}`,
     ...(selected.length ? [`[앞 단계]\n${selected.join("\n")}`] : []),
     ...parts,
+    // 마지막에 작업을 다시 말합니다(원문을 칸 채우듯 그대로 옮기는 경향이 있어서).
+    ...(ctx.stage === "copy"
+      ? [`[작업] 위 [전략] "${dir.name}"에 맞춰 출력 키마다 새 카피를 씁니다. 원문의 사실(제품명·수치·기간·혜택 조건)은 지키되 문장은 새로 씁니다. 원문 문장을 그대로 옮긴 카피는 거부됩니다.`]
+      : []),
   ].join("\n\n");
   return { system: common.join("\n"), user };
 }
@@ -344,28 +366,29 @@ export async function runCandidateLoop(
       problems[index] = parsed.problems;
     } else {
       cands[index] = parsed;
-      problems[index] = validateCandidate(parsed, ctx);
+      const copied = sourceCopyProblem(parsed, ctx);
+      problems[index] = [...validateCandidate(parsed, ctx), ...(copied ? [copied] : [])];
     }
   };
 
   let report: DiversityReport | null = null;
   for (let round = 1; round <= MAX_LOOP_ROUNDS; round++) {
-    if (round === 1) {
-      for (let i = 0; i < count; i++) await run(i, 1, "initial", []);
-    }
+    // 후보마다 독립 호출이므로 같은 라운드의 호출은 동시에 보냅니다.
+    if (round === 1) await Promise.all(Array.from({ length: count }, (_, i) => run(i, 1, "initial", [])));
     const invalid = problems.map((p, i) => (p.length ? i : -1)).filter((i) => i >= 0);
     if (invalid.length) {
       if (round === MAX_LOOP_ROUNDS) break;
-      for (const i of invalid) await run(i, round + 1, "invalid", problems[i]!);
+      await Promise.all(invalid.map((i) => run(i, round + 1, "invalid", problems[i]!)));
       continue;
     }
     const valid = cands as Candidate[];
     const hashes = valid.map((c) => canonicalHash(diversityItem(ctx.stage, c)));
-    const dup = hashes.findIndex((h, i) => hashes.indexOf(h) !== i);
-    if (dup >= 0) {
-      problems[dup] = [`후보 ${hashes.indexOf(hashes[dup]!) + 1}과(와) 내용이 같습니다.`];
+    // 앞 후보와 같은 내용인 후보는 모두 한 라운드에 다시 만듭니다(하나씩 고치면 라운드가 모자람).
+    const dups = hashes.map((h, i) => (hashes.indexOf(h) !== i ? i : -1)).filter((i) => i >= 0);
+    if (dups.length) {
+      for (const i of dups) problems[i] = [`후보 ${hashes.indexOf(hashes[i]!) + 1}과(와) 내용이 같습니다.`];
       if (round === MAX_LOOP_ROUNDS) break;
-      await run(dup, round + 1, "duplicate", [...problems[dup]!, "다른 후보와 겹치지 않게 전략에 맞춰 새로 만드세요."]);
+      await Promise.all(dups.map((i) => run(i, round + 1, "duplicate", [...problems[i]!, "다른 후보와 겹치지 않게 전략에 맞춰 새로 만드세요."])));
       continue;
     }
     report = diversityReport(ctx.stage, valid.map((c) => diversityItem(ctx.stage, c)), { slots: ctx.slots, pods: ctx.pods, ...(opts.relaxedThreshold ? { relaxedThreshold: opts.relaxedThreshold } : {}) });

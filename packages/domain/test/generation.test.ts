@@ -143,3 +143,29 @@ describe("출력 스키마: 슬롯마다 필수 속성(빠뜨림 방지)", async
     expect(p.user).toContain("모든 슬롯을 빠짐없이 다시 씁니다");
   });
 });
+
+describe("후보 루프: 원문 베끼기·중복 처리", async () => {
+  const { sourceCopyProblem } = await import("../src/index.js");
+  it("생성 대상 슬롯의 절반 이상이 원문 그대로면 다시 쓰게 한다(루프 전용)", () => {
+    const c = { title: "1안", reason: "r", strategy: "s", payload: { subject: "제목", slots: { "pod_hero/0/headline": "펼치면  더 큰 화면으로 즐기는 영상", "pod_hero/0/body": "결제일 최대 10% 할인" } } };
+    expect(sourceCopyProblem(c, ctx("copy"))).toContain("원문을 그대로 옮긴 슬롯이 많습니다(1/2)");
+    const ok = { ...c, payload: { subject: "제목", slots: { "pod_hero/0/headline": "더 큰 화면으로 영상을", "pod_hero/0/body": "결제일 최대 10% 할인" } } };
+    expect(sourceCopyProblem(ok, ctx("copy"))).toBeNull();
+    // 사람이 고친 후보 검증(validateCandidate)에는 이 검사가 없음
+    expect(validateCandidate(c as never, ctx("copy")).join(" ")).not.toContain("원문을 그대로");
+  });
+
+  it("세 후보가 같으면 중복 둘을 한 라운드에 함께 다시 만든다", async () => {
+    const calls: LoopCall[] = [];
+    const res = await runCandidateLoop(ctx("copy"), 3, () => ({}), async (c) => {
+      calls.push(c);
+      return c.round === 1 ? copyRaw(0) : copyRaw(c.index);
+    });
+    expect(res.candidates).toHaveLength(3);
+    const round2 = calls.filter((c) => c.round === 2);
+    expect(round2.map((c) => [c.index, c.reason])).toEqual([
+      [1, "duplicate"],
+      [2, "duplicate"],
+    ]);
+  });
+});

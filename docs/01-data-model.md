@@ -138,7 +138,7 @@ IX `(project_id, at)`, IX `(target_kind, target_id)`, IX `(owner_id, at)`, IX `(
 |---|---|
 | PK(project_id, version) | |
 | pods* jsonb | PodTemplate 배열. `pod_id`는 버전이 바뀌어도 유지되는 안정 ID |
-| slots* jsonb | 펼친 슬롯 목록 `[{slot_key, pod_id, item_index, slot_id, kind: image｜copy, role/purpose, aspect_ratio, max_length, source_text: {<locale>: text}, product_ids[]}]` |
+| slots* jsonb | 펼친 슬롯 목록 `[{slot_key, pod_id, item_index, slot_id, kind: image｜copy, role/purpose, aspect_ratio, max_length, source_text: {<locale>: text}, product_ids[]}]`. 저장 당시 기록용이며, 상태를 읽을 때는 `pods`에서 다시 펼침(기본 `max_length` 규칙이 바뀌어도 따라감) |
 | content_hash* | 의존성 지문 입력 |
 | base_translation | jsonb NULL — 원문≠베이스 언어일 때 번역·검증 결과와 사람 확인(A7) |
 | at* | |
@@ -444,4 +444,5 @@ IX `(project_id, id)`, IX `(project_id, event, id)`.
 | `rag_documents` (11단계) | 과거 승인 검색(F-14) 색인. 소유자·원본 프로젝트·`kind`(approved/caution)·단계·로케일·페르소나·`source_ref`(selection:/feedback:)·내용·내용 해시·임베딩(JSONB 숫자 배열)·모델. 닫힘 1회(`retired_at`), 활성 행은 `(owner_id, source_ref, content_hash)` 유일 | 원본(선택·피드백)과 내용 해시로 비교해 바뀐 문서만 임베딩. 생성 작업 안에서만 동기화하고, 원본이 사라지거나 임베딩 모델이 바뀌면 닫음. 문서 수가 적어 코사인은 앱에서 계산(pgvector 미사용) |
 | `generations.rag` 내용 (11단계) | `{mode, arms, examples[{id,kind,score}], indexed, retired, embed_calls, skipped}` | ab 배정은 화면에 보이지 않고 F-44 리포트에서만 씀 |
 | `source_collections` (3b단계) | URL 수집 결과를 계정 단위로 추가만 저장하고 `project_sources.collection_id`로 연결 | 수집 초안은 "저장 안 함"(R-03)이지만, 확정할 때 출처(robots 확인 시각·AI 호출)와 사진 후보를 서버가 다시 확인해야 함(임의 주소로 사진을 받지 않도록). 브라우저가 보낸 값을 믿지 않으려고 서버에 남김 |
+| 카피 `max_length` 기본값 (2026-12-01) | 원문 길이 → 원문 길이의 1.3배·최소 +4자 | 원문 길이 그대로면 짧은 칸은 원문을 베끼는 것 말고 쓸 수 없어 후보가 서로 같아지고 생성이 실패함(사용자 결정) |
 | `projects.rag_mode` 변경 | 설정 API로 바꾸며 단계 지문에 넣지 않음(무효화 없음) | 예시는 참고 자료일 뿐 입력 사실이 아님 |
