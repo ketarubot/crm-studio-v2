@@ -99,6 +99,13 @@ export class CaptureCache {
   }
 }
 
+/** 호스트의 상위 도메인(마지막 두 단계, 예: www.samsung.com → samsung.com). co.kr 같은 2단계 국가 도메인은 세 단계 */
+export function siteDomainOf(host: string): string {
+  const parts = host.toLowerCase().split(".");
+  const n = parts.length >= 3 && /^(co|or|go|ac|ne|com|net|org)$/.test(parts.at(-2)!) && parts.at(-1)!.length === 2 ? 3 : 2;
+  return parts.slice(-n).join(".");
+}
+
 const defaultResolve = async (host: string) => (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
 
 /** 호스트가 공용 주소로만 풀리는지(사설 IP·내부 주소 차단). 결과는 수집 1회 동안 캐시. */
@@ -325,6 +332,14 @@ export async function collectFromUrl(db: Db, deps: CrawlDeps, ownerId: string, r
   const allowedHosts = deps.config.allowedHosts.map((h) => h.toLowerCase());
   const allowPage = async (u: URL) => allowedHosts.includes(u.hostname.toLowerCase()) && !isBlockedPath(u.pathname + u.search) && (await isPublic(u.hostname)) && (await robots.allows(u));
 
+  // 하위 요청은 수집 대상 사이트의 도메인(허용·이미지 호스트의 상위 도메인, 예: *.samsung.com)으로만 보냅니다.
+  // 광고·분석 스크립트는 수집에 필요 없고, 막힌 네트워크에서는 연결이 멈춰 페이지 로딩이 끝나지 않습니다.
+  const siteDomains = [...new Set([...allowedHosts, ...deps.config.imageHosts.map((h) => h.toLowerCase())].map(siteDomainOf))];
+  const inSiteDomain = (host: string) => {
+    const h = host.toLowerCase();
+    return siteDomains.some((d) => h === d || h.endsWith(`.${d}`));
+  };
+
   const key = url.toString();
   let captured = deps.cache?.get(key) ?? null;
   if (!captured) {
@@ -342,7 +357,7 @@ export async function collectFromUrl(db: Db, deps: CrawlDeps, ownerId: string, r
       allowRequest: async (u) => {
         try {
           const x = new URL(u);
-          return (x.protocol === "https:" || x.protocol === "http:") && (await isPublic(x.hostname));
+          return (x.protocol === "https:" || x.protocol === "http:") && inSiteDomain(x.hostname) && (await isPublic(x.hostname));
         } catch {
           return false;
         }

@@ -190,14 +190,18 @@ describe("URL 수집(R-03)", () => {
     expect(capturer.calls).toBe(0);
   });
 
-  it("수집기 guard: 최상위 이동은 허용 도메인·robots만, 하위 요청은 공용 주소만", async () => {
+  it("수집기 guard: 최상위 이동은 허용 도메인·robots만, 하위 요청은 같은 사이트 도메인의 공용 주소만", async () => {
     const { user, deps, capturer } = await setup();
     await collectFromUrl(db, deps, user.id, { url: PAGE });
     const g = capturer.guards[0]!;
     expect(await g.allowNavigation("https://www.samsung.com/sec/event/other/")).toBe(true);
     expect(await g.allowNavigation("https://www.samsung.com/sec/blocked-by-robots/")).toBe(false);
     expect(await g.allowNavigation("https://example.com/")).toBe(false);
-    expect(await g.allowRequest("https://cdn.example.com/app.js")).toBe(true);
+    expect(await g.allowRequest("https://static.samsung.com/app.js")).toBe(true);
+    expect(await g.allowRequest("https://images.samsung.com/a.jpg")).toBe(true);
+    // 수집 대상 사이트 밖(광고·분석 등)은 보내지 않음
+    expect(await g.allowRequest("https://cdn.example.com/app.js")).toBe(false);
+    expect(await g.allowRequest("https://www.googletagmanager.com/gtag/js")).toBe(false);
     expect(await g.allowRequest("https://127.0.0.1/admin")).toBe(false);
     expect(await g.allowRequest("https://internal.samsung.com/x")).toBe(false);
     expect(await g.allowRequest("file:///etc/passwd")).toBe(false);

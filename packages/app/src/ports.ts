@@ -135,7 +135,7 @@ export interface PodRasterizer {
 export interface CaptureGuard {
   /** 최상위 문서 이동(첫 주소·리디렉션 후 최종 주소): 허용 도메인·금지 경로·robots.txt */
   allowNavigation(url: string): Promise<boolean>;
-  /** 하위 요청(스크립트·이미지 등): 공용 주소인지만 */
+  /** 하위 요청(스크립트·이미지 등): 같은 사이트 도메인의 공용 주소인지 */
   allowRequest(url: string): Promise<boolean>;
 }
 
