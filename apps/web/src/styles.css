@@ -530,6 +530,82 @@ legend {
 .field-help:empty {
   display: none;
 }
+/* 도움말의 "자세히"(이유·배경 설명 펼치기) */
+.help-more {
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--proof);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.field-more {
+  margin-top: 2px;
+  padding-left: 10px;
+  border-left: 2px solid var(--rule);
+}
+/* 즉시 검사 결과(시맨틱 컬러): 색과 함께 기호·문구로도 알립니다 */
+.field-ok input:not([type="checkbox"]):not([type="radio"]) {
+  border-color: var(--ok);
+}
+.rule-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.rule {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+}
+.rule-list .rule {
+  margin: 0;
+}
+.rule-ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+.rule-bad {
+  color: var(--error);
+  font-weight: 600;
+}
+/* 비밀번호 보기/숨기기 */
+.password-input {
+  position: relative;
+}
+.password-input input {
+  width: 100%;
+  padding-right: 44px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.password-toggle:hover,
+.password-toggle[aria-pressed="true"] {
+  color: var(--ink);
+}
+.password-toggle:focus-visible {
+  outline: 2px solid var(--proof);
+  outline-offset: 1px;
+}
 .field-error-text {
   color: var(--error);
   font-weight: 600;

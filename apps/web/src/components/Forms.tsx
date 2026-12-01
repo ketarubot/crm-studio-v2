@@ -1,5 +1,5 @@
 import { FIELD_HELP, LOCALE_POLICIES, PERSONA_PRESETS, PRODUCT_CATEGORIES, type CallEstimate } from "@crm/domain";
-import { Field } from "./Field";
+import { Field, HelpLine } from "./Field";
 
 export interface BriefDraft {
   persona: "gaming" | "fashion" | "work" | "custom";
@@ -21,13 +21,14 @@ export function BriefForm({ value, onChange, errors = {} }: { value: BriefDraft;
     <div className="form-grid">
       <fieldset className="choice-group">
         <legend>{FIELD_HELP.persona.label}</legend>
-        <p className="field-help">{FIELD_HELP.persona.help}</p>
+        <HelpLine help={FIELD_HELP.persona} />
         {[...PERSONA_PRESETS.map((p) => ({ key: p.key, label: p.label, desc: p.description })), { key: "custom" as const, label: "직접 작성", desc: "아래에 페르소나를 직접 설명합니다." }].map((p) => (
           <label key={p.key} className="choice">
             <input type="radio" name="persona" checked={value.persona === p.key} onChange={() => set({ persona: p.key })} />
             <span>
               <strong>{p.label}</strong>
-              <span className="choice-desc">{p.desc}</span>
+              {/* 고른 페르소나의 설명만 보여 줍니다(나머지는 이름만) */}
+              {value.persona === p.key && <span className="choice-desc">{p.desc}</span>}
             </span>
           </label>
         ))}
@@ -50,7 +51,7 @@ export function BriefForm({ value, onChange, errors = {} }: { value: BriefDraft;
             <span>{i.label}</span>
           </label>
         ))}
-        <p className="field-help">{FIELD_HELP.intensity.help}</p>
+        <HelpLine help={FIELD_HELP.intensity} />
       </fieldset>
     </div>
   );
@@ -106,7 +107,7 @@ export function LocaleForm({ value, onChange }: { value: LocaleDraft; onChange: 
             <span>{LOCALE_LABEL[l] ?? l}</span>
           </label>
         ))}
-        <p className="field-help">{FIELD_HELP.targetLocales.help}</p>
+        <HelpLine help={FIELD_HELP.targetLocales} />
       </fieldset>
     </div>
   );
@@ -125,7 +126,7 @@ export function ScoringForm({ value, onChange }: { value: ScoringDraft; onChange
           <input type="checkbox" checked={value.enabled} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />
           <span>{FIELD_HELP.scoringEnabled.label}</span>
         </label>
-        <p className="field-help">{FIELD_HELP.scoringEnabled.help}</p>
+        <HelpLine help={FIELD_HELP.scoringEnabled} />
       </div>
       <Field help={FIELD_HELP.scoringThreshold}>
         {(p) => (

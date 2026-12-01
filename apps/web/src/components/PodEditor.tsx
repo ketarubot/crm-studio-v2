@@ -1,5 +1,5 @@
 import { COPY_ROLES, FIELD_HELP, IMAGE_PURPOSES, LAYOUTS, POD_TYPES, type PodTemplate } from "@crm/domain";
-import { Field } from "./Field";
+import { Field, HelpLine } from "./Field";
 import { emptyPod, uniqueId } from "../pod-utils";
 
 type CopySlot = PodTemplate["copy_slots"][number];
@@ -221,7 +221,7 @@ export function PodEditor({ pods, products, onChange }: { pods: PodTemplate[]; p
                   <input type="checkbox" checked={pod.locked_position} onChange={(e) => update(i, { ...pod, locked_position: e.target.checked })} />
                   <span>{FIELD_HELP.podLocked.label}</span>
                 </label>
-                <p className="field-help">{FIELD_HELP.podLocked.help}</p>
+                <HelpLine help={FIELD_HELP.podLocked} />
               </div>
               {products.length > 0 && (
                 <fieldset className="choice-group span-2">
@@ -236,7 +236,7 @@ export function PodEditor({ pods, products, onChange }: { pods: PodTemplate[]; p
                       <span>{pr.name || pr.key}</span>
                     </label>
                   ))}
-                  <p className="field-help">{FIELD_HELP.podProducts.help}</p>
+                  <HelpLine help={FIELD_HELP.podProducts} />
                 </fieldset>
               )}
             </div>
@@ -258,7 +258,6 @@ export function PodEditor({ pods, products, onChange }: { pods: PodTemplate[]; p
                 />
                 <span>반복 카드</span>
               </label>
-              <p className="field-help">같은 구조의 카드가 여러 개면 POD를 나누지 말고 카드 하나의 구조와 개수로 표현합니다.</p>
             </div>
             {pod.repeat && <RepeatEditor pod={pod} onChange={(p) => update(i, p)} />}
             {noSlots && <p className="notice notice-error">슬롯이 하나도 없는 POD는 저장할 수 없습니다.</p>}

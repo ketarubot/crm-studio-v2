@@ -66,7 +66,7 @@ export function NewProjectPage() {
         <li>
           <div>
             <h2>예제로 시작</h2>
-            <p>갤럭시 Z 폴드8 예제(가상)로 제품, POD 5개, 페르소나, 채점 기준, 배치가 채워진 프로젝트를 만듭니다. 제품 사진은 이미지 단계 전에 올립니다.</p>
+            <p>갤럭시 Z 폴드8 예제(가상)가 채워진 프로젝트를 만듭니다.</p>
           </div>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={startExample}>
             예제로 시작
@@ -75,7 +75,7 @@ export function NewProjectPage() {
         <li>
           <div>
             <h2>직접 입력</h2>
-            <p>페르소나, 제품, POD 구조와 원문을 직접 입력합니다.</p>
+            <p>제품·POD 구조·원문을 직접 입력합니다.</p>
           </div>
           <button type="button" className="btn" onClick={() => setMode("manual")}>
             직접 입력
@@ -84,7 +84,7 @@ export function NewProjectPage() {
         <li>
           <div>
             <h2>URL 수집</h2>
-            <p>삼성닷컴 페이지를 읽어 POD 구조와 제품 초안을 만듭니다. 결과를 확인하고 고친 뒤 저장해야 프로젝트가 만들어집니다.</p>
+            <p>삼성닷컴 페이지에서 POD 구조와 제품 초안을 만듭니다.</p>
           </div>
           <button type="button" className="btn" onClick={() => setMode("url")}>
             URL 수집
@@ -137,10 +137,14 @@ function UrlCollect({ onCreated, onBack }: { onCreated: (p: ProjectView) => Prom
           입력 방식 다시 고르기
         </button>
       </div>
-      <p className="lede">
-        페이지를 서버의 헤드리스 브라우저로 열어 끝까지 스크롤한 뒤, 섹션별 문구·이미지 배치와 캡처를 비전 모델에 넘겨 POD 구조 초안을 만듭니다. 페이지 안의 문구는 지시가 아니라
-        자료로만 다룹니다.
-      </p>
+      <p className="lede">삼성닷컴 페이지를 읽어 POD 구조 초안을 만듭니다.</p>
+      <details className="small">
+        <summary>어떻게 동작하나요</summary>
+        <p>
+          서버의 헤드리스 브라우저로 페이지를 열어 끝까지 스크롤한 뒤, 섹션별 문구·이미지 배치와 캡처를 비전 모델에 넘깁니다. 제품 구매 페이지는 특장점 영역만 읽습니다. 페이지
+          안의 문구는 지시가 아니라 자료로만 다룹니다.
+        </p>
+      </details>
       <form onSubmit={collect} className="stack">
         <Field help={FIELD_HELP.crawlUrl} required error={error}>
           {(f) => <input {...f} type="url" inputMode="url" required maxLength={2000} value={url} onChange={(e) => (setUrl(e.target.value), setError(null))} disabled={busy} />}
@@ -266,21 +270,23 @@ function ManualForm({ onCreated, onBack, collection }: { onCreated: (p: ProjectV
           {collection ? "다른 주소 수집" : "입력 방식 다시 고르기"}
         </button>
       </div>
-      <p className="lede">{INPUT_MODE_NOTE}. 저장만으로는 AI를 호출하지 않습니다.</p>
       {collection && (
         <div className="notice notice-caution" role="note">
           <p>
             <a href={collection.final_url} target="_blank" rel="noreferrer noopener">
               {collection.title || collection.final_url}
             </a>
-            에서 AI가 만든 초안입니다(비전 모델 {collection.ai_calls}회 호출). 원문·슬롯 수·제품을 페이지와 대조해 고친 뒤 저장하세요.
+            에서 만든 초안입니다. 페이지와 대조해 고친 뒤 저장하세요.
           </p>
           {collection.notes.length > 0 && (
-            <ul>
-              {collection.notes.map((n) => (
-                <li key={n}>{n}</li>
-              ))}
-            </ul>
+            <details className="small">
+              <summary>수집 메모 {collection.notes.length}개 · 비전 호출 {collection.ai_calls}회</summary>
+              <ul>
+                {collection.notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </details>
           )}
         </div>
       )}
@@ -291,15 +297,13 @@ function ManualForm({ onCreated, onBack, collection }: { onCreated: (p: ProjectV
         </section>
         <section aria-labelledby="sec-products">
           <h2 id="sec-products">제품</h2>
-          <p className="section-note">제품을 추가하거나 빼려면 저장한 뒤에는 새 프로젝트를 만들어야 합니다.</p>
+          <p className="section-note">저장 후에는 제품을 추가·삭제할 수 없습니다.</p>
           <ProductEditor value={products} onChange={setProducts} />
         </section>
         {collection && (
           <section aria-labelledby="sec-photos">
             <h2 id="sec-photos">제품 사진 후보</h2>
-            <p className="section-note">
-              페이지에서 찾은 사진입니다. 제품 형태 레퍼런스로 쓸 사진만 제품을 골라 등록하세요(제품마다 6장까지). 내부 레퍼런스로만 쓰고, 저장할 때 서버가 robots.txt를 다시 확인한 뒤 내려받습니다.
-            </p>
+            <p className="section-note">레퍼런스로 쓸 사진만 제품을 골라 등록(제품마다 6장까지, 내부용)</p>
             <PhotoPicker candidates={collection.image_candidates} products={products} picks={picks} onChange={setPicks} />
           </section>
         )}

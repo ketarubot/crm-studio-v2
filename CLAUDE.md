@@ -63,6 +63,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - 비전(특징 채우기)은 `OPENAI_VISION_MODEL`을 쓰는 같은 `OpenAiTextModel`에 `images`를 넣어 부른다.
 - 모델 이름은 환경 변수(`OPENAI_TEXT_MODEL` 등, `.env.example`)로만 정하고 `providers/models.ts` 한 곳에서 읽는다. 키나 모델이 없으면 "AI 제공자가 설정되지 않았습니다."로 실패한다. 앱 코드에 가짜·샘플 제공자를 넣지 않는다(원칙 5). 화면 확인은 테스트용 스크립트 모델로 대기 작업을 처리해서 한다.
 - 화면은 서버가 계산한 판정(`stages`, `estimate`)만 보여 주고 규칙을 다시 구현하지 않는다. 입력 안내 문구는 `FIELD_HELP`를 쓴다.
+- 안내 문구: `FIELD_HELP.help`는 형식 규칙 한 줄(40자 이하, 테스트로 강제)이고 항상 보인다(R-06). 이유·배경은 `more`에 두면 Field가 "자세히"로 접어 보여 준다. 형식 규칙이 없는 선택형 칸은 help를 비우고 more만 둔다. 같은 설명은 화면당 한 번. 단계 가이드는 처음 방문할 때만 펼친다(직접 연·닫은 상태는 기억).
+- 가입 화면은 비밀번호 규칙(`passwordChecks`, 서버 검증과 같은 함수)을 즉시 시맨틱 컬러(✓ 초록 / ✕ 빨강, 칸을 벗어난 뒤부터 빨강)로 보이고, 비밀번호 칸은 `PasswordInput`(눈 아이콘 보기/숨기기)을 쓴다.
 - 화면 규칙: 스크롤 영역 안에 스크롤 영역을 두지 않는다(textarea는 `field-sizing: content`). 좁은 화면에서 단계 레일은 접히는 목록. 결과를 이력으로 보내는 저장은 확인 대화상자를 먼저 띄운다. 일반 알림 6초, 오류 알림은 닫을 때까지.
 - 디자인 토큰은 `apps/web/src/styles.css`의 `:root`(종이색·잉크·교정 파랑). 단계 레일만 강조하고 나머지는 차분하게 둔다.
 - 기술 스택: TypeScript, Fastify, PostgreSQL 18, Drizzle, Postgres 기반 자체 큐, Playwright(수집·자유 배치 렌더), React 기반 이메일 HTML.

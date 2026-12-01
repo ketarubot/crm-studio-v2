@@ -65,7 +65,7 @@ export function ReportsPage() {
   return (
     <main className="page-single report-page" aria-labelledby="report-title">
       <h1 id="report-title">리포트</h1>
-      <p className="section-note">내 모든 프로젝트의 기록으로 계산합니다. 이 화면은 AI를 호출하지 않습니다.</p>
+      <p className="section-note">내 모든 프로젝트 기록 기준</p>
       {!r ? (
         <p role="status">불러오는 중입니다.</p>
       ) : (
@@ -116,7 +116,7 @@ export function ReportsPage() {
             <h2 id="rep-c">비용</h2>
             <p className="section-note">
               호출 {num(r.cost.calls)}번{r.cost.duplicate_calls_skipped ? ` (복제 프로젝트의 같은 응답 ${r.cost.duplicate_calls_skipped}건은 한 번만 셈)` : ""}.{" "}
-              {r.cost.priced ? `단가표 기준 합계 ${r.cost.total_amount}` : "단가표가 설정되어 있지 않아 금액은 계산하지 않았습니다(관리자 설정)."}
+              {r.cost.priced ? `단가표 기준 합계 ${r.cost.total_amount}` : "금액은 단가표가 없어 계산하지 않음"}
             </p>
             <table className="report-table">
               <thead>
@@ -231,7 +231,7 @@ export function ReportsPage() {
               </tbody>
             </table>
             <p className="section-note">
-              비교 가능한 선택 {ab.data.comparable}건 중 예시를 넣은 후보를 고른 것 {ab.data.ragChosen}건(우연이라면 {ab.data.expectedRagChosen}건), 단측 p={ab.data.pValue ?? "없음"}. 유지 조건: 30건 이상, p&lt;0.05, 반려율 악화 5%p 미만, 재시도 증가 없음.
+              예시 넣은 후보 선택 {ab.data.ragChosen}/{ab.data.comparable}건(우연 기대 {ab.data.expectedRagChosen}건) · p={ab.data.pValue ?? "없음"} · 유지 기준: 30건↑, p&lt;0.05
             </p>
           </>
         )}

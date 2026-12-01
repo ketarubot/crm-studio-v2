@@ -144,9 +144,9 @@ export function GenerateStage({ p, stage }: { p: ProjectView; stage: TextStage }
       </div>
       <StageGuide
         stage={stage}
-        human={`AI가 만든 ${LABEL[stage]} 후보를 비교하고, 후보마다 피드백을 남기거나 직접 고친 뒤 하나를 고릅니다. 고르기 전에는 다음 단계로 가지 않습니다.`}
-        ai={`전략이 다른 후보 ${est.candidates}개를 서로 독립적으로 만들고, 정책 검사와 다양성 검사를 통과할 때까지 최대 3라운드 다시 만듭니다.`}
-        note={`텍스트 호출 ${est.textCalls.min}~${est.textCalls.max}회. 비용은 호출 수에 비례합니다.`}
+        human={`${LABEL[stage]} 후보를 비교해 하나를 고릅니다. 피드백을 남기거나 직접 고칠 수 있습니다.`}
+        ai={`전략이 다른 후보 ${est.candidates}개를 만들고, 검사를 통과할 때까지 최대 3라운드 다시 만듭니다.`}
+        note={`텍스트 호출 ${est.textCalls.min}~${est.textCalls.max}회`}
       />
 
       {st.status === "locked" && <p className="notice notice-caution">{st.message}</p>}

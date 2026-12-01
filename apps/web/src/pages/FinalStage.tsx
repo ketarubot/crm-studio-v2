@@ -65,9 +65,9 @@ export function FinalStage({ p }: { p: ProjectView }) {
       </div>
       <StageGuide
         stage="final"
-        human="경고가 붙은 항목을 확인하고, 체크리스트 4개를 확인한 뒤 조립본 전체를 한 번 승인합니다. 승인한 뒤 ZIP으로 내보냅니다."
-        ai="이 단계에서는 AI를 호출하지 않습니다."
-        note="승인한 뒤 내용을 바꾸면 승인이 취소됩니다. 고지는 'AI 검증 통과'가 법적 승인을 뜻하지 않습니다."
+        human="경고 항목과 체크리스트를 확인하고, 조립본 전체를 한 번 승인한 뒤 ZIP으로 내보냅니다."
+        ai="호출하지 않습니다."
+        note="승인 뒤 내용을 바꾸면 승인이 취소됩니다. 'AI 검증 통과'는 법적 승인이 아닙니다."
       />
 
       {a.last_invalidated && (
@@ -97,7 +97,7 @@ export function FinalStage({ p }: { p: ProjectView }) {
               manifest.json 내려받기
             </a>
           </div>
-          <p className="section-note">ZIP을 만들 때 파일과 HTML이 승인 때와 같은지 다시 확인합니다. 발송 전에 README.txt를 읽어 주세요.</p>
+          <p className="section-note">발송 전에 ZIP 안의 README.txt를 읽어 주세요.</p>
         </section>
       ) : (
         <div className="final-layout">

@@ -3,7 +3,8 @@ import { useStepShortcuts } from "../shortcuts";
 import { Link, Navigate, useParams } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ACTIVE_JOB, useProject } from "../hooks";
-import { PERSONA_PRESETS, PRODUCT_CATEGORIES, canonicalJson, type PodTemplate } from "@crm/domain";
+import { FIELD_HELP, PERSONA_PRESETS, PRODUCT_CATEGORIES, canonicalJson, type PodTemplate } from "@crm/domain";
+import { Field } from "../components/Field";
 import { api, ApiError } from "../api";
 import { Confirm } from "../components/Confirm";
 import { BriefForm, EstimatePanel, LocaleForm, ScoringForm, type BriefDraft, type LocaleDraft, type ScoringDraft } from "../components/Forms";
@@ -163,9 +164,9 @@ function SetupStep({ p }: { p: ProjectView }) {
       <StepHead title="설정·자료" received={receivedSummary(p)} />
       <StageGuide
         stage="setup"
-        human="메일을 받을 페르소나와 진행 언어를 정합니다. 채점은 필요할 때만 켭니다."
-        ai="이 단계에서는 AI를 호출하지 않습니다."
-        note="페르소나·언어를 바꾸면 이미 만든 후보는 이력으로 이동합니다."
+        human="페르소나와 진행 언어를 정합니다."
+        ai="호출하지 않습니다."
+        note="페르소나·언어를 바꾸면 만든 후보가 이력으로 이동합니다."
       />
       <section className="section" aria-labelledby="sec-brief">
         <h2 id="sec-brief">브리프</h2>
@@ -182,19 +183,16 @@ function SetupStep({ p }: { p: ProjectView }) {
         <h2 id="sec-score">채점</h2>
         <ScoringForm value={scoring} onChange={setScoring} />
         {scoring.enabled && <RubricPanel selected={p.settings.scoring.rubric_id} onSelect={(id) => settingsM.mutate({ scoring: { rubric_id: id } })} />}
-        <p className="section-note">채점 기준은 계정에 저장되어 프로젝트끼리 함께 씁니다.</p>
         <h2 id="sec-rag">과거 승인 검색</h2>
-        <label className="inline-select">
-          <span className="muted">과거 승인 예시</span>
-          <select value={ragMode} onChange={(e) => setRagMode(e.target.value)}>
-            <option value="off">끄기</option>
-            <option value="on">모든 후보에 넣기</option>
-            <option value="ab">일부 후보에만 넣어 비교(A/B)</option>
-          </select>
-        </label>
-        <p className="section-note">
-          내 다른 프로젝트에서 고른 후보와 반려·수정 의견을 같은 언어끼리 찾아 생성 프롬프트에 참고로 붙입니다. 생성할 때 임베딩 호출이 추가되고(새 문서 64개당 1번 + 검색 1번), 과거 기록이 없으면 건너뜁니다. A/B 결과는 리포트에서 봅니다.
-        </p>
+        <Field help={FIELD_HELP.ragMode}>
+          {(f) => (
+            <select {...f} value={ragMode} onChange={(e) => setRagMode(e.target.value)}>
+              <option value="off">끄기</option>
+              <option value="on">모든 후보에 넣기</option>
+              <option value="ab">일부 후보에만 넣어 비교(A/B)</option>
+            </select>
+          )}
+        </Field>
         <div className="actions">
           <button type="button" className="btn btn-primary" disabled={!settingsDirty || settingsM.isPending} onClick={saveSettings}>
             설정 저장
@@ -211,7 +209,7 @@ function SetupStep({ p }: { p: ProjectView }) {
           ))}
           {p.products.length === 0 && <li className="muted">연결된 제품이 없습니다.</li>}
         </ul>
-        <p className="section-note">제품을 추가하거나 빼려면 새 프로젝트를 만드세요.</p>
+        <p className="section-note">제품 추가·삭제는 새 프로젝트에서</p>
         <h2 id="sec-sources">자료 출처</h2>
         <ul className="plain-list">
           {p.sources.map((s, i) => (
@@ -259,8 +257,8 @@ function PodsStep({ p }: { p: ProjectView }) {
       <StepHead title="POD 구조" received={receivedSummary(p)} />
       <StageGuide
         stage="pods"
-        human="메일을 이루는 POD와 각 POD의 이미지·카피 슬롯, 원문을 확인하고 고칩니다. 위치를 고정할 POD를 정합니다."
-        ai="이 단계에서는 AI를 호출하지 않습니다. 순서·카피·이미지 연출은 다음 단계에서 AI가 후보로 만듭니다."
+        human="POD별 슬롯과 원문을 확인하고, 고정할 위치를 정합니다."
+        ai="호출하지 않습니다. 다음 단계부터 후보를 만듭니다."
         note={persona ? `${persona.label} 페르소나의 순서 힌트: ${persona.orderHint.note}` : undefined}
       />
       <EstimatePanel estimate={p.estimate} />

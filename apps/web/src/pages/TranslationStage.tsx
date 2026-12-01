@@ -66,9 +66,9 @@ export function TranslationStage({ p }: { p: ProjectView }) {
       </div>
       <StageGuide
         stage="translation"
-        human="언어마다 번역을 실행하고, 문제가 있는 구간을 직접 고치거나 AI에게 다시 맡긴 뒤 언어별로 확인합니다."
-        ai="조립본의 모든 텍스트(제목·고지 포함)를 번역하고(언어당 1회), 다른 프롬프트로 원문과 대조해 검증합니다(언어당 1회). 수치·®·™·용어집·길이는 AI 없이 검사합니다."
-        note="고지는 'AI 검증 통과'가 법적 승인을 뜻하지 않습니다. 조립 텍스트를 고치면 해당 구간을 다시 번역해야 합니다."
+        human="언어마다 번역하고, 문제 구간을 고친 뒤 언어별로 확인합니다."
+        ai="번역 1회 + 검증 1회(언어당). 수치·®·™·길이는 AI 없이 검사합니다."
+        note="조립 텍스트를 고치면 그 구간을 다시 번역해야 합니다."
       />
       {!q.data.has_assembly && <p className="notice notice-caution">조립본이 있어야 번역할 수 있습니다.</p>}
       {running && p.job?.kind === "translate" && (

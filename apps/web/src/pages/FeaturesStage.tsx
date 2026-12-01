@@ -110,9 +110,9 @@ export function FeaturesStage({ p }: { p: ProjectView }) {
       </div>
       <StageGuide
         stage="features"
-        human="제품마다 레퍼런스 사진을 올리고 역할을 정합니다. 외형 특징 필드를 정리하고 값을 확인한 뒤 확정합니다."
-        ai="제품명으로 필드를 제안하고(텍스트 1회), 레퍼런스 사진에서 보이는 것만 채웁니다(비전 1회). 치수·재질·공식 색상명은 추정하지 않습니다."
-        note="확정한 특징은 이미지 프롬프트와 이미지 검사의 기준이 됩니다. 확정한 뒤 바꾸면 그 제품이 들어간 이미지만 다시 만들어야 합니다."
+        human="제품마다 사진을 올리고, 외형 특징을 확인해 확정합니다."
+        ai="필드 제안(텍스트 1회), 사진에서 보이는 값 채우기(비전 1회). 치수·재질은 추정하지 않습니다."
+        note="확정한 특징이 이미지 생성·검사의 기준입니다. 바꾸면 그 제품 이미지만 다시 만듭니다."
       />
       {p.image_gate.length > 0 ? (
         <div className="notice notice-caution">
@@ -154,7 +154,7 @@ function ProductSection({ p, pr, needed, providers }: { p: ProjectView; pr: Prod
       </div>
 
       <h3>레퍼런스 사진</h3>
-      <p className="section-note">제품 형태 사진이 1장 이상 필요합니다. 역할: 제품 형태는 외형 기준, 색상 마감은 색만, 조명·분위기는 분위기만 참고합니다.</p>
+      <p className="section-note">제품 형태 사진 1장 이상 필요</p>
       {pr.references.length > 0 && (
         <ul className="ref-grid">
           {pr.references.map((r) => (
@@ -189,7 +189,7 @@ function ProductSection({ p, pr, needed, providers }: { p: ProjectView; pr: Prod
           await post.mutateAsync({ path: refPath, body: { action: "add", name, data_base64: data, role: "product" } });
         }}
       />
-      {pr.references.length > 0 && <p className="section-note">레퍼런스를 바꾸면 이 제품의 특징 초안이 지워지고, 이 제품이 들어간 이미지는 다시 만들어야 합니다.</p>}
+      {pr.references.length > 0 && <p className="section-note">사진을 바꾸면 특징 초안이 지워지고 이 제품 이미지를 다시 만듭니다.</p>}
 
       <FeatureEditor key={pr.features.draft?.id ?? "none"} p={p} pr={pr} providers={providers} post={post} />
 
@@ -258,7 +258,7 @@ function FeatureEditor({
     return (
       <div className="feature-empty">
         <h3>외형 특징 필드</h3>
-        <p className="section-note">먼저 이 제품의 외형을 설명할 필드 목록을 만듭니다. 만든 뒤 사람이 필드를 추가·삭제·이름 변경할 수 있습니다.</p>
+        <p className="section-note">먼저 외형 필드 목록을 만듭니다. 만든 뒤 고칠 수 있습니다.</p>
         <div className="actions actions-start">
           <button
             type="button"
@@ -416,7 +416,7 @@ function PodStyleSection({ p, pods }: { p: ProjectView; pods: ProjectView["pods"
   return (
     <section className="section" aria-labelledby="pod-style">
       <h2 id="pod-style">POD 연출 레퍼런스</h2>
-      <p className="section-note">POD마다 3장까지. 구도·배경·조명·분위기만 참고하고, 제품 외형과 색상은 제품 레퍼런스를 따릅니다. 바꾸면 이미지 단계 결과가 이력으로 이동합니다.</p>
+      <p className="section-note">POD마다 3장까지 · 구도·조명·분위기만 참고(외형·색은 제품 사진 기준)</p>
       {pods.map((pod) => {
         const refs = p.pod_style_references.filter((r) => r.pod_id === pod.id);
         return (
