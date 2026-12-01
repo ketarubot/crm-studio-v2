@@ -168,9 +168,11 @@ describe("섹션 요약", () => {
         { id: "s0i0", src: "https://images.samsung.com/a.png", alt: "", width: 20, height: 20, naturalWidth: 40, naturalHeight: 40, hidden: false },
         { id: "s0i1", src: "https://images.samsung.com/b.png", alt: "제품", width: 400, height: 300, naturalWidth: 800, naturalHeight: 600, hidden: false },
       ],
+      videos: [{ width: 1280, height: 569, hidden: false }],
       interactive: [],
       carousels: 1,
     });
+    expect(s.videos).toEqual([{ width: 1280, height: 569, hidden: false }]);
     expect(s.texts.map((t) => [t.text, t.hidden])).toEqual([
       ["갤럭시 스마트폰", false],
       ["탭 안 숨은 문구", true],

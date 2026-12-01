@@ -21,7 +21,7 @@ export const CRAWL_LIMITS = {
   maxBytes: 40 * 1024 * 1024,
   /** 스크롤할 최대 높이(px) */
   maxScrollHeight: 40_000,
-  maxSections: 30,
+  maxSections: 40,
   /** AI 호출 1회에 넣는 섹션 수(섹션마다 캡처 1장) */
   sectionsPerCall: 6,
   maxImageCandidates: 24,
@@ -237,7 +237,9 @@ export interface CaptureSection {
   height: number;
   texts: CaptureText[];
   images: CaptureImage[];
-  /** 이메일로 옮길 수 없을 수 있는 요소(canvas, iframe, video, form, range 등) */
+  /** 영상 자리(이메일에서는 재생되지 않으므로 이미지 슬롯으로 옮김) */
+  videos?: { width: number; height: number; hidden: boolean }[];
+  /** 이메일로 옮길 수 없을 수 있는 요소(canvas, iframe, form, range 등) */
   interactive: string[];
   /** 캐러셀·탭으로 보이는 묶음 수 */
   carousels: number;
@@ -249,6 +251,10 @@ export interface PageCapture {
   sections: CaptureSection[];
   /** 섹션 밖 문구(통이미지 페이지의 접근성용 숨은 텍스트 등). 이미지 속 원문일 수 있습니다. */
   pageTexts?: CaptureText[];
+  /** 수집 범위: features = 제품 페이지의 "특장점" 탭 내용만(구매 정보 제외), page = 페이지 전체 */
+  scope?: "features" | "page";
+  /** 펼친 "더보기" 버튼 수 */
+  expanded?: number;
 }
 
 /** 섹션 밖 문구를 한 덩어리로(중복 제거, 12000자 상한). 섹션 안에 이미 있는 문구는 뺍니다. */
@@ -299,6 +305,7 @@ export function summarizeSection(s: CaptureSection) {
       .filter((i) => !isDecorativeImage(i))
       .slice(0, 40)
       .map((i) => ({ id: i.id, alt: i.alt.slice(0, 120), width: Math.round(i.width || i.naturalWidth), height: Math.round(i.height || i.naturalHeight), hidden: i.hidden })),
+    videos: (s.videos ?? []).slice(0, 10).map((v) => ({ width: Math.round(v.width), height: Math.round(v.height), hidden: v.hidden })),
     interactive: s.interactive.slice(0, 10),
     carousels: s.carousels,
   };
@@ -411,6 +418,8 @@ export function buildCrawlPrompt(input: {
       "- 카피 역할: eyebrow(머리 문구), headline, body, cta(버튼 문구), price, spec(사양), legal(유의 사항·고지).",
       "- 이미지 슬롯: 콘텐츠 이미지만. 작은 아이콘·장식은 넣지 않습니다. aspect_ratio는 화면 크기에 가까운 '가로:세로'(예: 16:9, 4:3, 1:1, 3:4). purpose는 제품 사진이면 product, 연출 장면이면 scene, 도표·배지·그래픽이면 graphic.",
       "- 캐러셀·탭에 숨은(hidden=true) 콘텐츠도 개수에 넣습니다.",
+      "- videos는 영상 자리입니다. 이메일에서는 영상이 재생되지 않으므로 같은 자리에 이미지 슬롯(purpose=scene, 영상 크기의 비율)을 둡니다. 영상만으로 email_unsupported로 표시하지 않습니다. 캡처에서 영상 부분은 비어 보일 수 있습니다.",
+      "- 가격·구매 옵션·배송·결제·카드 혜택·리뷰·장바구니 같은 구매 정보는 POD로 만들지 않습니다.",
       "- 같은 모양의 카드가 반복되면 repeat로 묶습니다: count=카드 수, item=카드 1장의 슬롯, item_texts=카드마다 item.copy_slots 순서대로의 원문. 반복이 아니면 repeat=null.",
       "- 시뮬레이터·계산기·동영상 플레이어·지도·입력 폼처럼 이메일로 옮길 수 없는 인터랙티브 블록은 email_unsupported=true.",
       "- product_names: 그 POD가 다루는 제품 이름. products: 이 묶음에 나온 제품(이름은 페이지 표기대로), image_ids는 그 제품의 단독 사진으로 보이는 이미지 id만.",

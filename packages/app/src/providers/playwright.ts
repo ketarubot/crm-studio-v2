@@ -65,10 +65,24 @@ const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
     return /(^|[\\s_-])(gnb|lnb|header|footer|breadcrumb|cookie|floating)/.test(idc);
   };
   const bigKids = (el) => Array.from(el.children).filter((c) => { if (skip(c)) return false; const r = rectOf(c); return r.height >= 100 && r.width >= vw * 0.5; });
-  let root = document.querySelector("main") || document.querySelector("#content") || document.body;
+  let root = document.querySelector("[data-crm-scope]") || document.querySelector("main") || document.querySelector("#content") || document.body;
   for (let i = 0; i < 10; i++) { const kids = bigKids(root); if (kids.length === 1) root = kids[0]; else break; }
   let sections = bigKids(root);
   if (sections.length === 0) sections = [root];
+  // 너무 긴 섹션(화면 2.5개 이상)은 안쪽 큰 블록으로 다시 나눕니다(한 자식만 있으면 내려가며 찾음).
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    const next = [];
+    for (const sec of sections) {
+      if (rectOf(sec).height < window.innerHeight * 2.5) { next.push(sec); continue; }
+      let inner = sec;
+      let kids = bigKids(inner);
+      for (let d = 0; d < 8 && kids.length === 1; d++) { inner = kids[0]; kids = bigKids(inner); }
+      if (kids.length >= 2) { next.push(...kids); changed = true; } else next.push(sec);
+    }
+    sections = next;
+    if (!changed) break;
+  }
   sections = sections.slice(0, ${maxSections});
   const abs = (src) => { try { return new URL(src, location.href).href; } catch { return ""; } };
   const out = sections.map((sec, index) => {
@@ -114,14 +128,21 @@ const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
     const interactive = [];
     if (sec.querySelector("canvas")) interactive.push("canvas");
     if (sec.querySelector("iframe")) interactive.push("iframe");
-    if (sec.querySelector("video")) interactive.push("video");
     if (sec.querySelector("input[type=range]")) interactive.push("range");
     if (sec.querySelector("form, select, textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio])")) interactive.push("form");
     const carousels = sec.querySelectorAll('.swiper, .swiper-container, .slick-slider, [class*="carousel"], [role="tablist"]').length;
-    return { index, top: r.top, height: r.height, texts, images, interactive, carousels };
+    // 영상: 이메일에서 재생되지 않고 헤드리스 브라우저는 mp4를 그리지 못하므로 자리(크기)만 알려 줍니다.
+    const videos = (sec.tagName === "VIDEO" ? [sec] : Array.from(sec.querySelectorAll("video"))).slice(0, 20).map((v) => {
+      const b = v.getBoundingClientRect();
+      return { width: b.width, height: b.height, hidden: hidden(v), poster: v.poster ? abs(v.poster) : "" };
+    });
+    for (const v of videos) {
+      if (v.poster && images.length < 80) images.push({ id: "s" + index + "i" + k++, src: v.poster, alt: "영상 포스터", width: v.width, height: v.height, naturalWidth: 0, naturalHeight: 0, hidden: v.hidden });
+    }
+    return { index, top: r.top, height: r.height, texts, images, videos: videos.map(({ poster, ...v }) => v), interactive, carousels };
   });
   // 섹션 밖 문구: 통이미지 페이지의 접근성용 숨은 텍스트(.blind 등)나 섹션 사이 문구. 이미지 속 원문일 수 있습니다.
-  const scope = document.querySelector("main") || document.body;
+  const scope = document.querySelector("[data-crm-scope]") || document.querySelector("main") || document.body;
   const pageTexts = [];
   const seenEl = new Set();
   const pw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
@@ -144,10 +165,54 @@ const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
   return { title: document.title || "", sections: out, pageTexts };
 })()`;
 
+/**
+ * 수집 범위 정하기: "특장점" 탭이 있으면(제품 구매 페이지) 그 탭의 내용만 수집합니다.
+ * 탭을 열고, 범위 안의 "제품정보 더보기"·"펼치기" 같은 버튼을 눌러 접힌 내용을 펼칩니다(링크 이동은 누르지 않음).
+ * 범위 요소에 data-crm-scope를 붙여 두면 스크롤·추출이 그 안만 봅니다.
+ */
+const FOCUS_SCRIPT = `(async () => {
+  const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const tab = Array.from(document.querySelectorAll("button, a, [role=tab]")).find((e) => /^(제품 ?)?특장점$/.test(norm(e.textContent)));
+  if (!tab) return { scope: "page", expanded: 0 };
+  const active = tab.getAttribute("aria-selected") === "true" || /(^|\\s)(active|on|selected)(\\s|$)/.test(typeof tab.className === "string" ? tab.className : "");
+  if (!active) { tab.click(); await wait(800); }
+  let scope = null;
+  const controls = tab.getAttribute("aria-controls");
+  if (controls) scope = document.getElementById(controls);
+  if (!scope) {
+    for (let a = tab.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (norm(a.textContent).length - norm(tab.textContent).length > 1000) { scope = a; break; }
+    }
+  }
+  if (!scope) return { scope: "page", expanded: 0 };
+  scope.setAttribute("data-crm-scope", "features");
+  // 접힌 내용 펼치기(최대 5번). 이동하는 링크와 리뷰 더보기는 누르지 않습니다.
+  let expanded = 0;
+  for (let round = 0; round < 5; round++) {
+    const btn = Array.from(scope.querySelectorAll("button, [role=button], a[href^='#'], a[href^='javascript']")).find((b) => {
+      const t = norm(b.textContent);
+      if (b.dataset.crmClicked || t.length > 20 || /리뷰|후기|댓글/.test(t)) return false;
+      if (!/(더보기|펼치기|자세히 보기|전체 보기)$/.test(t)) return false;
+      const r = b.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (!btn) break;
+    btn.dataset.crmClicked = "1";
+    btn.scrollIntoView({ block: "center" });
+    btn.click();
+    expanded++;
+    await wait(1200);
+  }
+  return { scope: "features", expanded };
+})()`;
+
 const SCROLL_SCRIPT = (maxHeight: number) => `(async () => {
   let y = 0;
-  for (let i = 0; i < 160; i++) {
-    const h = Math.min(document.documentElement.scrollHeight, ${maxHeight});
+  const scope = document.querySelector("[data-crm-scope]");
+  for (let i = 0; i < 200; i++) {
+    const end = scope ? scope.getBoundingClientRect().bottom + window.scrollY : document.documentElement.scrollHeight;
+    const h = Math.min(end, ${maxHeight});
     y += Math.floor(window.innerHeight * 0.8);
     window.scrollTo(0, y);
     await new Promise((r) => setTimeout(r, 250));
@@ -239,6 +304,7 @@ export class PlaywrightPageCapturer {
         .waitForFunction("document.body && document.body.innerText.length > 200 && document.images.length > 0", undefined, { timeout: 10_000 })
         .catch(() => undefined);
       await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
+      const focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as { scope: "features" | "page"; expanded: number };
       await page.evaluate(SCROLL_SCRIPT(limits.maxScrollHeight));
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
       const raw = (await page.evaluate(EXTRACT_SCRIPT(limits.maxSections))) as {
@@ -254,7 +320,7 @@ export class PlaywrightPageCapturer {
           .catch(() => null);
         if (shot) screenshots.set(s.index, new Uint8Array(shot));
       }
-      return { capture: { url, finalUrl, title: raw.title.slice(0, 300), sections: raw.sections, pageTexts: raw.pageTexts }, screenshots };
+      return { capture: { url, finalUrl, title: raw.title.slice(0, 300), sections: raw.sections, pageTexts: raw.pageTexts, scope: focus.scope, expanded: focus.expanded }, screenshots };
     } catch (err) {
       if (err instanceof CaptureError) throw err;
       throw new CaptureError("페이지를 수집하지 못했습니다. 시간·요청 수 상한을 넘었거나 페이지가 응답하지 않습니다.");
