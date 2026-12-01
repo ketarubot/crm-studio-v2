@@ -158,8 +158,33 @@ export const projectSources = pgTable("project_sources", {
   robotsCheckedAt: ts("robots_checked_at"),
   contentHash: text("content_hash"),
   aiCallIds: uuid("ai_call_ids").array(),
+  /** URL 수집으로 만든 프로젝트면 그 수집 기록 */
+  collectionId: uuid("collection_id").references(() => sourceCollections.id),
   at: at(),
 });
+
+/**
+ * URL 수집 결과(R-03, 12단계 3b에서 추가). 프로젝트를 만들기 전 계정 단위 기록이며 추가만 합니다.
+ * 초안(draft)은 편집 화면을 채우는 데만 쓰고, 사람이 확정해 프로젝트를 만들면 project_sources가 이 행을 가리킵니다.
+ */
+export const sourceCollections = pgTable(
+  "source_collections",
+  {
+    id: id(),
+    ownerId: uuid("owner_id").notNull().references(() => users.id),
+    url: text("url").notNull(),
+    finalUrl: text("final_url").notNull(),
+    title: text("title").notNull(),
+    fetchedAt: ts("fetched_at").notNull(),
+    robotsCheckedAt: ts("robots_checked_at").notNull(),
+    contentHash: text("content_hash").notNull(),
+    draft: jsonb("draft").notNull(),
+    imageCandidates: jsonb("image_candidates").notNull(),
+    aiCallIds: uuid("ai_call_ids").array().notNull(),
+    at: at(),
+  },
+  (t) => [index("source_collections_owner_idx").on(t.ownerId, t.at)],
+);
 
 export const podStructureVersions = pgTable(
   "pod_structure_versions",

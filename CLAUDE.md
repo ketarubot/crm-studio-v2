@@ -40,7 +40,8 @@ packages/domain     순수 함수(DB·네트워크 없음, 화면도 import): �
                     정책 검사(policy.ts, F-13), 다양성·순서 탐색(diversity.ts, F-12), 후보 검증·프롬프트·생성 루프(generation.ts, F-11),
                     제품 특징 필드·카테고리 기본 필드·이미지 생성 게이트(features.ts, R-04), 렌더 프롬프트·이미지 검사(image-check.ts),
                     겹침·명암비·글씨 크기 계산(readability.ts, R-13), 번역 결정적 검사·프롬프트(translation.ts, R-15),
-                    과거 승인 검색 문서·순위·배정과 A/B 검정(rag.ts, F-14·F-44)
+                    과거 승인 검색 문서·순위·배정과 A/B 검정(rag.ts, F-14·F-44),
+                    URL 수집 규칙(crawl.ts, R-03: 주소·금지 경로·robots.txt·사설 주소·섹션 요약·AI 출력 → POD 초안)
 packages/email      이메일 HTML 생성(render.ts, 문자열 템플릿·결정적 출력), 자유 배치 마크업(편집기 미리보기와 헤드리스 렌더러가 공유)
 packages/db         Drizzle 스키마(schema.ts), 마이그레이션(0000_init, 0001_guards: 추가만·닫힘 1회 트리거, 앱 역할 권한), 연결
 packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜잭션(withProjectMutation), 상태 스냅샷, 무효화 적용(applyOps),
@@ -49,7 +50,7 @@ packages/app        서비스: 인증(AuthService), 프로젝트 변경 트랜�
                     제품·POD 연출 레퍼런스(references.ts), 특징 제안·채우기·확정(product-features.ts),
                     프롬프트 검수·렌더 승인·재검사·재생성(image-stage.ts), 조립·미리보기·자유 배치 렌더·가독성(assembly.ts),
                     경고 확인·최종 승인·ZIP/manifest(approval.ts), 채점 기준·채점(scoring.ts), 번역 실행·수정·확인(translations.ts), 번역 상태(translation-status.ts), 이미지 렌더·검사 작업(handlers/image-work.ts, render.ts), 작업 큐(queue.ts), 워커 핸들러(handlers/), 포트(ports.ts),
-                    RAG 동기화·검색(rag.ts), 오류 기록·프롬프트 내보내기(ops.ts), 리포트(reports.ts),
+                    RAG 동기화·검색(rag.ts), URL 수집·수집 초안으로 프로젝트 만들기(crawl.ts, R-03), 오류 기록·프롬프트 내보내기(ops.ts), 리포트(reports.ts),
                     제공자(providers/: models.ts 모델 설정, openai.ts 텍스트·임베딩 어댑터, loop-generator.ts 후보 루프 생성기)
 apps/server         Fastify HTTP: API 게이트(Origin·본문 한도·세션), 라우트. 판정은 app/domain에 맡기고 결과만 응답.
                     WEB_DIST가 있으면 BASE_PATH 아래에서 웹 빌드를 제공(static.ts, SPA 대체, 폴더 밖 차단)
@@ -118,6 +119,7 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - **번역(R-15)**: 구간 = 조립 카피(spec·legal 포함)·메일 제목·자유 배치 alt. 번역과 검증은 다른 프롬프트(모델은 `modelFor`: translate→text, translate_verify→vision→text 순서로 같은 제공자 안에서 대체). AI 재수정 3회 상한. 조립 원문이 바뀐 구간은 stale로 보고 언어 확인을 무효로 판정. 남은 문제는 `translation:{locale}:{segmentId}` 확인 기록이 있어야 언어 확인 가능. 원문≠베이스 언어 사전 번역(R-02, A7)은 아직 없다(언어 기능 후순위).
 - **채점(R-07)**: 채점 기준은 계정 단위, 고치면 새 버전(불변 `rubric_versions`). 후보는 후보마다 따로 호출(순서 편향 방지), 켜 둔 경우 order·copy 생성 직후 자동 채점(실패해도 생성 결과 유지). 점수는 기준 버전·기준 내용 해시·내용 해시·모델을 남기고, 하나라도 바뀌면 "이전 버전 기준". 조립본 내용 해시는 `assemblyContentHash` 하나로 계산(승인 점수선 비교와 같음). 점수는 재생성을 시작하지 않는다.
 - **과거 승인 검색(F-14)**: `rag_mode` off|on|ab(무효화 없음). 생성 작업 안에서만 동기화: 같은 소유자의 다른 프로젝트·같은 단계·같은 베이스 로케일의 사람 선택(approved, auto 제외)과 change·avoid가 있는 reject·revise 피드백(caution)을 내용 해시로 비교해 바뀐 문서만 임베딩(`rag.index`), 질의 1번(`rag.query`). 과거 기록이 없으면 호출 없이 건너뜀, 있는데 임베딩 모델이 없으면 "제공자 미설정". ab 배정은 `generations.rag.arms`에만(화면 표시 금지).
+- **URL 수집(R-03)**: `POST /api/sources/crawl`은 초안만 돌려주고 프로젝트를 만들지 않는다(사용자당 동시 1건). 순서: 주소 검증(https·허용 도메인 `CRAWL_ALLOWED_HOSTS`·금지 경로 목록) → 공용 주소 확인(DNS) → robots.txt(수집마다 다시 읽음, 4xx=허용, 5xx·실패=금지) → `PlaywrightPageCapturer`(모든 요청을 guard로 검사: 최상위 이동은 허용 도메인·robots, 하위 요청은 공용 주소만, 요청 수·바이트·시간 상한, 같은 주소 10분 캐시) → 섹션 6개마다 비전 호출 1회(`ai_calls`는 `project_id` 없이 `target_kind='source_collection'`) → `draftFromExtraction` → `source_collections`(추가만). 통이미지 이벤트 페이지는 섹션이 img이고 문구가 섹션 밖 숨은 텍스트(`.blind`)에 있으므로 `pageTexts`로 함께 넘긴다. 확정은 `POST /api/projects`에 `source: {collection_id, references}`를 붙여 보내며, 사진은 그 수집의 후보 id만 받고 등록할 때 이미지 호스트(`CRAWL_IMAGE_HOSTS`)·robots·공용 주소를 다시 확인한다(실패한 사진은 건너뛰고 `skipped`로 알림).
 - **리포트(F-43, F-44)·오류 기록·프롬프트 내보내기**는 조회만 하고 AI를 부르지 않는다. 비용은 `response_id`가 같은 호출을 한 번만 세고, `PRICE_FILE`이 있을 때만 금액 환산.
 - 설정 수정 API는 보낸 키만 바꾼다(부분 스키마에 기본값을 두지 않음).
 - **해시는 `canonicalHash`(키 정렬·NFC 정규화 JSON의 sha256) 하나만** 쓴다.
@@ -130,7 +132,8 @@ apps/web            React 19 + Vite SPA. TanStack Router(단계별 경로 /p/$id
 - [x] 1. 기반: 저장소·마이그레이션, 소유권, 원자적 저장, 감사 로그, 인증(F-01~F-04), API 게이트
 - [x] 2. 단계 엔진 뼈대: 의존성 지문, 무효화(9장), 라운드 보관, 선택(F-18), 작업 큐·재시작 복구, 이미지 체크포인트
 - [x] 3. 설정과 자료 입력: 언어·채점 설정, 브리프·POD 구조 편집과 예상 호출 수, 예제로 시작, 입력 안내, 웹 화면 뼈대(인증·목록·단계 레일)
-- [ ] 3b. 캡처 추출(F-08), URL 수집(R-03) — 12장에 따라 뒤로 미룸
+- [x] 3b-1. URL 수집(R-03): 허용 도메인·금지 경로·robots.txt(매번 다시 읽음)·사설 주소 차단, Playwright 렌더·스크롤·섹션 캡처, 비전 모델 초안, 사진 후보 선택·등록
+- [ ] 3b-2. 캡처 추출(F-08) — 아직 없음
 - [x] 4. 텍스트 생성: OpenAI 어댑터, 후보 생성 루프(F-10, F-11), 정책 검사(F-13), 다양성·순서 탐색(F-12), 피드백·라운드(F-15, F-16), 편집·AI 수정 제안(F-17), 순서·카피 화면
 - [x] 5. 제품 입력: 레퍼런스 업로드·정규화·품질 경고(F-19, F-20), POD 연출 레퍼런스(F-21), 특징 필드 제안·채우기·수정·확정과 이미지 게이트(R-04), 제품 특징 화면
 - [x] 6. 이미지 파이프라인: 프롬프트 검수 게이트(F-23), 렌더·체크포인트(F-24, R-08), Gemini 어댑터, AI 검사(F-26), 자동 재생성(F-27), 재검사·개별 재생성(F-28), 429 재개(F-29), 이미지 화면

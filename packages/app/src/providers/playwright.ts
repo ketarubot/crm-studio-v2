@@ -37,3 +37,220 @@ export class PlaywrightRasterizer implements PodRasterizer {
     this.browser = null;
   }
 }
+
+/** 수집 실패(사용자에게 보여 줄 검증된 문장) */
+export class CaptureError extends Error {
+  override name = "CaptureError";
+}
+
+const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
+  const vw = window.innerWidth;
+  const rectOf = (el) => { const r = el.getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height, width: r.width, left: r.left, right: r.right }; };
+  const hidden = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return true;
+    const r = el.getBoundingClientRect();
+    return r.width < 1 || r.height < 1 || r.right <= 0 || r.left >= vw;
+  };
+  const skip = (el) => {
+    const tag = el.tagName.toLowerCase();
+    if (["header", "footer", "nav", "script", "style", "noscript", "template", "svg", "link", "meta"].includes(tag)) return true;
+    const role = el.getAttribute("role");
+    if (role && ["banner", "contentinfo", "navigation"].includes(role)) return true;
+    const idc = (el.id + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
+    return /(^|[\\s_-])(gnb|lnb|header|footer|breadcrumb|cookie|floating)/.test(idc);
+  };
+  const bigKids = (el) => Array.from(el.children).filter((c) => { if (skip(c)) return false; const r = rectOf(c); return r.height >= 100 && r.width >= vw * 0.5; });
+  let root = document.querySelector("main") || document.querySelector("#content") || document.body;
+  for (let i = 0; i < 10; i++) { const kids = bigKids(root); if (kids.length === 1) root = kids[0]; else break; }
+  let sections = bigKids(root);
+  if (sections.length === 0) sections = [root];
+  sections = sections.slice(0, ${maxSections});
+  const abs = (src) => { try { return new URL(src, location.href).href; } catch { return ""; } };
+  const out = sections.map((sec, index) => {
+    const r = rectOf(sec);
+    const texts = [];
+    const seen = new Set();
+    const walker = document.createTreeWalker(sec, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const el = n.parentElement;
+      if (!el || seen.has(el)) continue;
+      seen.add(el);
+      if (el.closest("script,style,noscript,template,svg")) continue;
+      let blocked = false;
+      for (let a = el; a && a !== sec; a = a.parentElement) if (skip(a)) { blocked = true; break; }
+      if (blocked) continue;
+      const own = Array.from(el.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(" ").replace(/\\s+/g, " ").trim();
+      if (!own) continue;
+      const cs = getComputedStyle(el);
+      texts.push({ tag: el.tagName.toLowerCase(), text: own.slice(0, 600), size: parseFloat(cs.fontSize) || 0, bold: Number(cs.fontWeight) >= 600, hidden: hidden(el) });
+      if (texts.length >= 200) break;
+    }
+    const images = [];
+    let k = 0;
+    // 통이미지로 만든 이벤트 페이지는 섹션 자체가 img입니다.
+    const imgs = sec.tagName === "IMG" ? [sec] : Array.from(sec.querySelectorAll("img"));
+    for (const img of imgs) {
+      if (images.length >= 80) break;
+      const src = img.currentSrc || img.src || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || "";
+      if (!src || src.startsWith("data:")) continue;
+      const b = img.getBoundingClientRect();
+      images.push({ id: "s" + index + "i" + k++, src: abs(src), alt: img.alt || "", width: b.width, height: b.height, naturalWidth: img.naturalWidth || 0, naturalHeight: img.naturalHeight || 0, hidden: hidden(img) });
+    }
+    const boxes = Array.from(sec.querySelectorAll("div,section,a,li,span")).slice(0, 3000);
+    for (const el of boxes) {
+      if (images.length >= 80) break;
+      const m = /url\\(["']?([^"')]+)["']?\\)/.exec(getComputedStyle(el).backgroundImage || "");
+      if (!m || m[1].startsWith("data:")) continue;
+      const b = el.getBoundingClientRect();
+      if (Math.min(b.width, b.height) < 120) continue;
+      images.push({ id: "s" + index + "i" + k++, src: abs(m[1]), alt: el.getAttribute("aria-label") || "", width: b.width, height: b.height, naturalWidth: 0, naturalHeight: 0, hidden: hidden(el) });
+    }
+    const interactive = [];
+    if (sec.querySelector("canvas")) interactive.push("canvas");
+    if (sec.querySelector("iframe")) interactive.push("iframe");
+    if (sec.querySelector("video")) interactive.push("video");
+    if (sec.querySelector("input[type=range]")) interactive.push("range");
+    if (sec.querySelector("form, select, textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio])")) interactive.push("form");
+    const carousels = sec.querySelectorAll('.swiper, .swiper-container, .slick-slider, [class*="carousel"], [role="tablist"]').length;
+    return { index, top: r.top, height: r.height, texts, images, interactive, carousels };
+  });
+  // 섹션 밖 문구: 통이미지 페이지의 접근성용 숨은 텍스트(.blind 등)나 섹션 사이 문구. 이미지 속 원문일 수 있습니다.
+  const scope = document.querySelector("main") || document.body;
+  const pageTexts = [];
+  const seenEl = new Set();
+  const pw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  let m;
+  while ((m = pw.nextNode())) {
+    const el = m.parentElement;
+    if (!el || seenEl.has(el)) continue;
+    seenEl.add(el);
+    if (sections.some((sec) => sec.contains(el))) continue;
+    if (el.closest("script,style,noscript,template,svg")) continue;
+    let blocked = false;
+    for (let a = el; a && a !== document.body; a = a.parentElement) if (skip(a)) { blocked = true; break; }
+    if (blocked) continue;
+    const own = Array.from(el.childNodes).filter((c) => c.nodeType === 3).map((c) => c.textContent).join(" ").replace(/\\s+/g, " ").trim();
+    if (!own) continue;
+    const cs = getComputedStyle(el);
+    pageTexts.push({ tag: el.tagName.toLowerCase(), text: own.slice(0, 600), size: parseFloat(cs.fontSize) || 0, bold: Number(cs.fontWeight) >= 600, hidden: hidden(el) });
+    if (pageTexts.length >= 600) break;
+  }
+  return { title: document.title || "", sections: out, pageTexts };
+})()`;
+
+const SCROLL_SCRIPT = (maxHeight: number) => `(async () => {
+  let y = 0;
+  for (let i = 0; i < 160; i++) {
+    const h = Math.min(document.documentElement.scrollHeight, ${maxHeight});
+    y += Math.floor(window.innerHeight * 0.8);
+    window.scrollTo(0, y);
+    await new Promise((r) => setTimeout(r, 250));
+    if (y >= h) break;
+  }
+  window.scrollTo(0, 0);
+  await new Promise((r) => setTimeout(r, 300));
+})()`;
+
+/**
+ * URL 수집(R-03): 페이지를 렌더링하고 끝까지 스크롤해 lazy 로딩 이미지와 스크립트로 채워지는 내용까지 받은 뒤
+ * 섹션별 DOM 요약과 캡처를 만듭니다. 모든 요청은 guard를 거치고(허용 도메인·robots.txt·공용 주소),
+ * 요청 수·응답 크기·시간에 상한을 둡니다. 서비스 워커·다운로드·미디어·글꼴은 받지 않습니다.
+ */
+export class PlaywrightPageCapturer {
+  private browser: Promise<Browser> | null = null;
+
+  constructor(
+    private readonly limits: { timeoutMs: number; maxRequests: number; maxBytes: number; maxScrollHeight: number; maxSections: number },
+  ) {}
+
+  private async getBrowser(): Promise<Browser> {
+    if (!this.browser) {
+      const { chromium } = await import("playwright");
+      this.browser = chromium.launch({ headless: true });
+    }
+    return this.browser;
+  }
+
+  async capture(url: string, guard: import("../ports.js").CaptureGuard, opts: { userAgent: string }): Promise<import("../ports.js").PageCaptureResult> {
+    const browser = await this.getBrowser();
+    const context = await browser.newContext({
+      userAgent: opts.userAgent,
+      viewport: { width: 1280, height: 900 },
+      deviceScaleFactor: 1,
+      locale: "ko-KR",
+      serviceWorkers: "block",
+      acceptDownloads: false,
+    });
+    const limits = this.limits;
+    let requests = 0;
+    let bytes = 0;
+    let over = false;
+    const timer = setTimeout(() => void context.close().catch(() => undefined), limits.timeoutMs);
+    try {
+      const page = await context.newPage();
+      await context.route("**/*", async (route) => {
+        const req = route.request();
+        const u = req.url();
+        if (u.startsWith("data:") || u.startsWith("blob:")) return route.continue();
+        if (over || ++requests > limits.maxRequests || !/^https?:\/\//i.test(u)) return route.abort();
+        if (["media", "font", "websocket", "eventsource", "manifest"].includes(req.resourceType())) return route.abort();
+        let ok = false;
+        try {
+          const isTop = req.isNavigationRequest() && req.frame() === page.mainFrame();
+          ok = isTop ? await guard.allowNavigation(u) : await guard.allowRequest(u);
+        } catch {
+          ok = false;
+        }
+        return ok ? route.continue() : route.abort();
+      });
+      page.on("response", (res) => {
+        const len = Number(res.headers()["content-length"] ?? 0);
+        if (Number.isFinite(len)) bytes += len;
+        if (bytes > limits.maxBytes) over = true;
+      });
+
+      let res;
+      try {
+        res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: Math.min(25_000, limits.timeoutMs) });
+      } catch {
+        throw new CaptureError("페이지를 열 수 없습니다. 주소와 robots.txt 허용 여부를 확인하세요.");
+      }
+      if (!res || res.status() >= 400) throw new CaptureError(`페이지를 열 수 없습니다(HTTP ${res?.status() ?? "응답 없음"}).`);
+      // 리디렉션은 브라우저가 따라가므로 최종 주소를 다시 확인합니다(로그인·다른 도메인으로 이동하면 중단).
+      const finalUrl = page.url();
+      if (!(await guard.allowNavigation(finalUrl)) || /\/(login|signin|account)\b/i.test(new URL(finalUrl).pathname)) {
+        throw new CaptureError("허용하지 않는 주소(다른 도메인·로그인 페이지 등)로 이동해 수집을 멈췄습니다.");
+      }
+      await page.waitForLoadState("load", { timeout: 10_000 }).catch(() => undefined);
+      await page.evaluate(SCROLL_SCRIPT(limits.maxScrollHeight));
+      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      const raw = (await page.evaluate(EXTRACT_SCRIPT(limits.maxSections))) as {
+        title: string;
+        sections: import("@crm/domain").CaptureSection[];
+        pageTexts: import("@crm/domain").CaptureText[];
+      };
+      const screenshots = new Map<number, Uint8Array>();
+      for (const s of raw.sections) {
+        if (s.height < 1) continue;
+        const shot = await page
+          .screenshot({ type: "jpeg", quality: 60, fullPage: true, clip: { x: 0, y: Math.max(0, s.top), width: 1280, height: Math.min(s.height, 2400) } })
+          .catch(() => null);
+        if (shot) screenshots.set(s.index, new Uint8Array(shot));
+      }
+      return { capture: { url, finalUrl, title: raw.title.slice(0, 300), sections: raw.sections, pageTexts: raw.pageTexts }, screenshots };
+    } catch (err) {
+      if (err instanceof CaptureError) throw err;
+      throw new CaptureError("페이지를 수집하지 못했습니다. 시간·요청 수 상한을 넘었거나 페이지가 응답하지 않습니다.");
+    } finally {
+      clearTimeout(timer);
+      await context.close().catch(() => undefined);
+    }
+  }
+
+  async close() {
+    if (this.browser) await (await this.browser).close();
+    this.browser = null;
+  }
+}

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createDb } from "@crm/db";
-import { LocalBlobStore, OpenAiTextModel, type PriceTable, PlaywrightRasterizer, modelFor, resolveDataDir, providerConfigFromEnv, providerStatus } from "@crm/app";
+import { CRAWL_LIMITS } from "@crm/domain";
+import { CaptureCache, LocalBlobStore, OpenAiTextModel, type PriceTable, PlaywrightPageCapturer, PlaywrightRasterizer, crawlConfigFromEnv, modelFor, resolveDataDir, providerConfigFromEnv, providerStatus } from "@crm/app";
 import { buildApp } from "./app.js";
 import { configFromEnv } from "./config.js";
 
@@ -28,7 +29,14 @@ function loadPrices(): PriceTable | null {
   return parsed as PriceTable;
 }
 const webDist = process.env.WEB_DIST?.trim() ? resolveDataDir(process.env.WEB_DIST.trim()) : null;
+const config = configFromEnv();
 const app = buildApp({
+  crawl: {
+    capturer: new PlaywrightPageCapturer({ ...CRAWL_LIMITS, timeoutMs: CRAWL_LIMITS.pageTimeoutMs }),
+    vision: visionModel,
+    config: crawlConfigFromEnv(process.env, config.publicOrigin + config.basePath),
+    cache: new CaptureCache(),
+  },
   prices: loadPrices(),
   webDist,
   db: handle.db,
@@ -40,7 +48,7 @@ const app = buildApp({
   blobs: new LocalBlobStore(resolveDataDir(process.env.BLOB_DIR ?? ".data/blobs")),
   rasterizer: new PlaywrightRasterizer(),
   providers: providerStatus(providers),
-  config: configFromEnv(),
+  config,
   logError: (err) => console.error("[server]", (err as Error)?.name ?? "Error"),
 });
 const port = Number(process.env.PORT ?? 8787);

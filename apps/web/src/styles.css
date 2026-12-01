@@ -1217,11 +1217,20 @@ fieldset {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
 }
+/* 수집한 사진 중 등록하기로 고른 것(R-03) */
+.ref-picked img {
+  border-color: var(--proof);
+  box-shadow: 0 0 0 2px var(--proof);
+}
 .ref-name {
   font-size: var(--fs-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ref-hint {
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
 }
 .ref-warn {
   font-size: var(--fs-sm);

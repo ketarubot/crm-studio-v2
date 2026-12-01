@@ -33,7 +33,7 @@ const PodRefAction = z.discriminatedUnion("action", [
 ]);
 
 /** 정규화한 파일을 해시 주소로 저장하고 blobs 행을 남깁니다(같은 내용은 한 번만). */
-async function storeBlob(tx: Tx, blobs: BlobStore, img: NormalizedImage): Promise<string> {
+export async function storeBlob(tx: Tx, blobs: BlobStore, img: NormalizedImage): Promise<string> {
   const stored = await blobs.put(img.bytes);
   await tx
     .insert(schema.blobs)

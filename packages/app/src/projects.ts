@@ -144,7 +144,15 @@ export async function ensureAutoOrderSelection(tx: Tx, state: ProjectState, acto
 }
 
 /** 새 프로젝트: 브리프·POD 구조·제품 목록을 검증하고 저장합니다. AI는 호출하지 않습니다(F-09). */
-export async function createProject(db: Db, ownerId: string, raw: unknown, opts: { inputMode?: "manual" | "preset" } = {}): Promise<ProjectRow> {
+export interface CreateProjectOptions {
+  inputMode?: "manual" | "preset" | "url";
+  /** URL 수집으로 만든 경우의 출처(R-03) */
+  source?: { url: string; fetchedAt: Date; robotsCheckedAt: Date; contentHash: string; aiCallIds: string[]; collectionId: string };
+  /** 같은 트랜잭션에서 이어서 쓸 내용(수집한 제품 사진 레퍼런스 등). 제품 키 → 제품 id */
+  afterInsert?: (tx: Tx, projectId: string, productIds: Map<string, string>) => Promise<void>;
+}
+
+export async function createProject(db: Db, ownerId: string, raw: unknown, opts: CreateProjectOptions = {}): Promise<ProjectRow> {
   const input = CreateProjectSchema.parse(raw);
   validateLocales(input.settings);
   const keys = input.products.map((p) => p.key);
@@ -183,11 +191,26 @@ export async function createProject(db: Db, ownerId: string, raw: unknown, opts:
       slots,
       contentHash: podContentHash(input.pods),
     });
+    const productIds = new Map<string, string>();
     if (input.products.length) {
-      await tx.insert(schema.products).values(input.products.map((p, i) => ({ projectId: pid, key: p.key, ordinal: i, name: p.name, category: p.category })));
+      const rows = await tx
+        .insert(schema.products)
+        .values(input.products.map((p, i) => ({ projectId: pid, key: p.key, ordinal: i, name: p.name, category: p.category })))
+        .returning({ id: schema.products.id, key: schema.products.key });
+      for (const r of rows) productIds.set(r.key, r.id);
     }
     const inputMode = opts.inputMode ?? "manual";
-    await tx.insert(schema.projectSources).values({ projectId: pid, kind: inputMode, contentHash: canonicalHash({ pods: input.pods, products: input.products }) });
+    const src = opts.source;
+    await tx.insert(schema.projectSources).values({
+      projectId: pid,
+      kind: inputMode,
+      url: src?.url ?? null,
+      fetchedAt: src?.fetchedAt ?? null,
+      robotsCheckedAt: src?.robotsCheckedAt ?? null,
+      contentHash: src?.contentHash ?? canonicalHash({ pods: input.pods, products: input.products }),
+      aiCallIds: src?.aiCallIds ?? null,
+      collectionId: src?.collectionId ?? null,
+    });
     await appendAudit(tx, {
       projectId: pid,
       ownerId,
@@ -195,6 +218,7 @@ export async function createProject(db: Db, ownerId: string, raw: unknown, opts:
       event: "project_created",
       payload: { pods: input.pods.length, products: input.products.length, input_mode: inputMode },
     });
+    if (opts.afterInsert) await opts.afterInsert(tx, pid, productIds);
     const state = await loadProjectState(tx, project!);
     await ensureAutoOrderSelection(tx, state, ownerId);
     await refreshListStatus(tx, project!);

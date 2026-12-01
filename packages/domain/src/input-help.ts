@@ -17,6 +17,11 @@ export const FIELD_HELP = {
   identifier: { label: "닉네임 또는 이메일", placeholder: "예: 김검수_01", help: "가입한 닉네임이나 기존 이메일 아이디를 입력하세요." },
   reviewer: { label: "검수자 이름", placeholder: "예: 김검수", help: "필수, 80자 이하. 선택·승인 기록에 남습니다." },
 
+  crawlUrl: {
+    label: "수집할 페이지 주소",
+    placeholder: "예: https://www.samsung.com/sec/event/galaxy-z-fold8/",
+    help: "허용 도메인(기본 www.samsung.com)의 https 주소. 검색·이메일(edm)·내부 데이터 경로와 robots.txt가 막은 경로는 수집하지 않습니다. 페이지 길이에 따라 비전 모델을 섹션 6개마다 1번 부릅니다(보통 1~5번).",
+  },
   productName: { label: "제품명", placeholder: "예: 갤럭시 Z 폴드8", help: "필수, 1~100자. 제품명 속 숫자(예: 폴드8의 8)는 카피 검사에서 허용됩니다." },
   productCategory: { label: "카테고리", help: "외형 특징 필드와 이미지 검사 항목을 정할 때 씁니다." },
   productKey: { label: "제품 키", placeholder: "예: fold8", help: "영문 소문자·숫자·밑줄 32자 이하. POD에 제품을 연결할 때 씁니다. 저장한 뒤에는 바꿀 수 없습니다." },

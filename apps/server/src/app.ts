@@ -84,6 +84,9 @@ import {
   type BlobStore,
   type PodRasterizer,
   type TextModel,
+  collectFromUrl,
+  createProjectFromCollection,
+  type CrawlDeps,
 } from "@crm/app";
 import type { ServerConfig } from "./config.js";
 
@@ -140,6 +143,8 @@ export interface AppDeps {
   providers?: { text: boolean; vision: boolean; image: boolean; embedding?: boolean };
   /** 리포트 금액 환산용 단가표(F-43). 없으면 호출 수·토큰만 */
   prices?: PriceTable | null;
+  /** URL 수집(R-03): 헤드리스 수집기·비전 모델·허용 도메인. 없으면 503 */
+  crawl?: CrawlDeps | null;
   /** 배포 때 함께 제공할 웹 빌드 폴더(apps/web/dist). 없으면 API만 */
   webDist?: string | null;
   logError?: (err: unknown) => void;
@@ -263,8 +268,27 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       // ─── 프로젝트(F-04, F-09) ───
       api.get("/projects", async (req) => ({ projects: await listProjects(db, me(req).id) }));
       api.post("/projects", async (req, reply) => {
+        // URL 수집 초안을 확정하는 경우(R-03): 수집 기록과 고른 사진을 함께 받습니다.
+        if (body(req).source !== undefined) {
+          if (!deps.crawl) throw new AppError(503, "페이지 수집기를 사용할 수 없습니다.", "not_configured");
+          const r = await createProjectFromCollection(db, deps.blobs, deps.crawl, me(req).id, req.body);
+          return reply.status(201).send({ project: await buildProjectView(db, me(req).id, r.project.id), skipped: r.skipped });
+        }
         const project = await createProject(db, me(req).id, req.body);
         return reply.status(201).send({ project: await buildProjectView(db, me(req).id, project.id) });
+      });
+      // ─── URL 수집(R-03): 초안만 돌려주고 프로젝트는 만들지 않습니다. 사용자당 동시에 1건 ───
+      const crawling = new Set<string>();
+      api.post("/sources/crawl", async (req) => {
+        if (!deps.crawl) throw new AppError(503, "페이지 수집기를 사용할 수 없습니다.", "not_configured");
+        const uid = me(req).id;
+        if (crawling.has(uid)) throw new AppError(409, "이미 수집 중입니다. 끝난 뒤 다시 시도하세요.", "crawl_busy");
+        crawling.add(uid);
+        try {
+          return await collectFromUrl(db, deps.crawl, uid, req.body);
+        } finally {
+          crawling.delete(uid);
+        }
       });
       api.post("/projects/example", async (req, reply) => {
         const project = await createExampleProject(db, me(req).id);

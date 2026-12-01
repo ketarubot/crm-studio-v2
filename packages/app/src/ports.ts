@@ -130,3 +130,22 @@ export const unconfiguredRenderer: ImageRenderer = {
 export interface PodRasterizer {
   rasterize(html: string, width: number, scale: number): Promise<{ png: Uint8Array; width: number; height: number }>;
 }
+
+/** 수집기가 요청마다 묻는 허용 판단(R-03). 거절하면 요청을 막습니다. */
+export interface CaptureGuard {
+  /** 최상위 문서 이동(첫 주소·리디렉션 후 최종 주소): 허용 도메인·금지 경로·robots.txt */
+  allowNavigation(url: string): Promise<boolean>;
+  /** 하위 요청(스크립트·이미지 등): 공용 주소인지만 */
+  allowRequest(url: string): Promise<boolean>;
+}
+
+export interface PageCaptureResult {
+  capture: import("@crm/domain").PageCapture;
+  /** 섹션 번호 → 캡처(JPEG) */
+  screenshots: Map<number, Uint8Array>;
+}
+
+/** 헤드리스 브라우저 페이지 수집(R-03). 렌더링하고 끝까지 스크롤한 뒤 섹션별 DOM 요약과 캡처를 돌려줍니다. */
+export interface PageCapturer {
+  capture(url: string, guard: CaptureGuard, opts: { userAgent: string }): Promise<PageCaptureResult>;
+}

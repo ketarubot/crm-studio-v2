@@ -29,6 +29,7 @@
 계정 ─┬─ sessions, rate_limit_hits
       ├─ rubrics ─ rubric_versions                  (계정 단위 채점 기준)
       ├─ ai_calls                                   (계정 단위, project_id 선택)
+      ├─ source_collections                         (URL 수집 결과, 계정 단위)
       └─ projects ─┬─ project_sources
                    ├─ pod_structure_versions        (POD 구조 스냅샷)
                    ├─ pod_style_references          (POD 단위)
@@ -128,7 +129,9 @@ IX `(project_id, at)`, IX `(target_kind, target_id)`, IX `(owner_id, at)`, IX `(
 | list_stage, list_status | text | 목록 표시용(같은 트랜잭션에서 갱신) |
 | created_at*, updated_at* | timestamptz | |
 
-**project_sources** (추가만) — `id, project_id*, kind* url|capture|manual|preset, url, fetched_at, robots_checked_at, content_hash, ai_call_ids uuid[], at*`. 캡처 파일 자체는 저장하지 않음(F-08).
+**project_sources** (추가만) — `id, project_id*, kind* url|capture|manual|preset, url, fetched_at, robots_checked_at, content_hash, ai_call_ids uuid[], collection_id→source_collections, at*`. 캡처 파일 자체는 저장하지 않음(F-08).
+
+**source_collections** (추가만, 계정 단위) — URL 수집(R-03) 결과. `id, owner_id*, url*, final_url*, title*, fetched_at*, robots_checked_at*, content_hash*(페이지 캡처 요약의 해시), draft* jsonb {pods, products, notes}, image_candidates* jsonb [{id, url, alt, width, height, product_key}], ai_call_ids* uuid[], at*`. 프로젝트를 만들기 전이라 계정에 둡니다. 초안은 편집 화면을 채우는 데만 쓰고, 사람이 확정하면 `project_sources.collection_id`가 가리킵니다. 사진은 이 후보 목록에 있는 것만 레퍼런스로 등록할 수 있습니다.
 
 **pod_structure_versions** (추가만) — POD 구조 스냅샷. 고칠 때마다 새 버전.
 | 열 | 설명 |
@@ -440,4 +443,5 @@ IX `(project_id, id)`, IX `(project_id, event, id)`.
 | 예제 프로젝트 채점 기준 | 계정에 프리셋 채점 기준을 1개 만들어 재사용(`rubrics.preset_key`) | R-05 "채점 기준이 채워진" 예제. 채점 사용은 기본값대로 꺼짐 |
 | `rag_documents` (11단계) | 과거 승인 검색(F-14) 색인. 소유자·원본 프로젝트·`kind`(approved/caution)·단계·로케일·페르소나·`source_ref`(selection:/feedback:)·내용·내용 해시·임베딩(JSONB 숫자 배열)·모델. 닫힘 1회(`retired_at`), 활성 행은 `(owner_id, source_ref, content_hash)` 유일 | 원본(선택·피드백)과 내용 해시로 비교해 바뀐 문서만 임베딩. 생성 작업 안에서만 동기화하고, 원본이 사라지거나 임베딩 모델이 바뀌면 닫음. 문서 수가 적어 코사인은 앱에서 계산(pgvector 미사용) |
 | `generations.rag` 내용 (11단계) | `{mode, arms, examples[{id,kind,score}], indexed, retired, embed_calls, skipped}` | ab 배정은 화면에 보이지 않고 F-44 리포트에서만 씀 |
+| `source_collections` (3b단계) | URL 수집 결과를 계정 단위로 추가만 저장하고 `project_sources.collection_id`로 연결 | 수집 초안은 "저장 안 함"(R-03)이지만, 확정할 때 출처(robots 확인 시각·AI 호출)와 사진 후보를 서버가 다시 확인해야 함(임의 주소로 사진을 받지 않도록). 브라우저가 보낸 값을 믿지 않으려고 서버에 남김 |
 | `projects.rag_mode` 변경 | 설정 API로 바꾸며 단계 지문에 넣지 않음(무효화 없음) | 예시는 참고 자료일 뿐 입력 사실이 아님 |
