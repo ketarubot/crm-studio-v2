@@ -434,7 +434,6 @@ export async function collectFromUrl(db: Db, deps: CrawlDeps, ownerId: string, r
   const notes = [...draft.notes];
   if (robotsSkipped) notes.push(`이미지 호스트의 robots.txt가 막은 사진 ${robotsSkipped}장은 후보에서 뺐습니다.`);
   if (capture.scope === "features") notes.push(`제품 페이지의 특장점 영역만 읽었습니다(구매 정보·리뷰·스펙 제외${capture.expanded ? `, 접힌 내용 ${capture.expanded}곳 펼침` : ""}).`);
-  else if (/\/buy\//.test(new URL(capture.finalUrl).pathname)) notes.push("구매 페이지인데 특장점 영역을 찾지 못해 페이지 전체를 읽었습니다. 구매 정보 구역이 섞였으면 지우세요.");
   const videoCount = capture.sections.reduce((n, s) => n + (s.videos?.length ?? 0), 0);
   if (videoCount) notes.push(`영상 ${videoCount}개는 이메일에서 재생되지 않아 이미지 자리로 옮겼습니다. 영상 내용은 캡처에 보이지 않을 수 있습니다.`);
   if (capture.sections.length > CRAWL_LIMITS.maxSections) notes.push(`섹션이 많아 앞쪽 ${CRAWL_LIMITS.maxSections}개만 읽었습니다.`);

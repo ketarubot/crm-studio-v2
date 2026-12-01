@@ -14,7 +14,7 @@ export const CRAWLER_TOKEN = "CRMVariationStudioBot";
 export const CRAWL_LIMITS = {
   urlLength: 2000,
   /** 페이지 렌더링·스크롤 전체 시간 */
-  pageTimeoutMs: 45_000,
+  pageTimeoutMs: 60_000,
   /** 한 페이지에서 브라우저가 보낼 수 있는 요청 수 */
   maxRequests: 600,
   /** 응답 본문 합계 상한(바이트) */

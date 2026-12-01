@@ -47,7 +47,7 @@ export class CaptureError extends Error {
   override name = "CaptureError";
 }
 
-const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
+export const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
   const vw = window.innerWidth;
   const rectOf = (el) => { const r = el.getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height, width: r.width, left: r.left, right: r.right }; };
   const hidden = (el) => {
@@ -170,10 +170,14 @@ const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
  * 탭을 열고, 범위 안의 "제품정보 더보기"·"펼치기" 같은 버튼을 눌러 접힌 내용을 펼칩니다(링크 이동은 누르지 않음).
  * 범위 요소에 data-crm-scope를 붙여 두면 스크롤·추출이 그 안만 봅니다.
  */
-const FOCUS_SCRIPT = `(async () => {
+export const FOCUS_SCRIPT = `(async () => {
   const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const tab = Array.from(document.querySelectorAll("button, a, [role=tab]")).find((e) => /^(제품 ?)?특장점$/.test(norm(e.textContent)));
+  const findTab = () => Array.from(document.querySelectorAll("button, a, [role=tab]")).find((e) => /^(제품 ?)?특장점$/.test(norm(e.textContent)));
+  // 제품 상세(특장점)는 스크립트로 늦게 그려지는 경우가 많아 잠시 기다립니다(구매 페이지는 최대 8초).
+  const deadline = Date.now() + (location.pathname.includes("/buy/") ? 8000 : 3000);
+  let tab = findTab();
+  while (!tab && Date.now() < deadline) { await wait(500); tab = findTab(); }
   if (!tab) return { scope: "page", expanded: 0 };
   const active = tab.getAttribute("aria-selected") === "true" || /(^|\\s)(active|on|selected)(\\s|$)/.test(typeof tab.className === "string" ? tab.className : "");
   if (!active) { tab.click(); await wait(800); }
@@ -187,6 +191,7 @@ const FOCUS_SCRIPT = `(async () => {
   }
   if (!scope) return { scope: "page", expanded: 0 };
   scope.setAttribute("data-crm-scope", "features");
+  for (let i = 0; i < 20 && norm(scope.textContent).length < 3000; i++) await wait(500);
   // 접힌 내용 펼치기(최대 5번). 이동하는 링크와 리뷰 더보기는 누르지 않습니다.
   let expanded = 0;
   for (let round = 0; round < 5; round++) {
@@ -207,7 +212,7 @@ const FOCUS_SCRIPT = `(async () => {
   return { scope: "features", expanded };
 })()`;
 
-const SCROLL_SCRIPT = (maxHeight: number) => `(async () => {
+export const SCROLL_SCRIPT = (maxHeight: number) => `(async () => {
   let y = 0;
   const scope = document.querySelector("[data-crm-scope]");
   for (let i = 0; i < 200; i++) {
@@ -304,7 +309,18 @@ export class PlaywrightPageCapturer {
         .waitForFunction("document.body && document.body.innerText.length > 200 && document.images.length > 0", undefined, { timeout: 10_000 })
         .catch(() => undefined);
       await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
-      const focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as { scope: "features" | "page"; expanded: number };
+      let focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as { scope: "features" | "page"; expanded: number };
+      // 구매 페이지는 특장점(제품 상세)이 늦게 오거나 아예 안 오는 경우가 있어 새로 불러와 다시 봅니다(최대 2번).
+      // 그래도 없으면 구매 정보로 초안을 만들지 않고 멈춥니다(AI 호출 전).
+      const isBuyPage = /\/buy\//.test(new URL(finalUrl).pathname);
+      for (let retry = 0; isBuyPage && focus.scope !== "features" && retry < 2; retry++) {
+        await page.reload({ waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
+        await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+        focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as typeof focus;
+      }
+      if (isBuyPage && focus.scope !== "features") {
+        throw new CaptureError("제품 상세(특장점) 영역을 불러오지 못했습니다. 구매 정보만으로는 초안을 만들지 않습니다. 잠시 후 다시 수집하세요.");
+      }
       await page.evaluate(SCROLL_SCRIPT(limits.maxScrollHeight));
       await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
       const raw = (await page.evaluate(EXTRACT_SCRIPT(limits.maxSections))) as {
