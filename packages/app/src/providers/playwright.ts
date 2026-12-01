@@ -42,6 +42,12 @@ export class PlaywrightRasterizer implements PodRasterizer {
   }
 }
 
+/** 문서 준비 상태를 페이지 안에서 직접 기다립니다(상한을 넘으면 그대로 진행). */
+async function waitReady(page: import("playwright").Page, state: "interactive" | "complete", timeout: number) {
+  const cond = state === "complete" ? "document.readyState === 'complete'" : "document.readyState !== 'loading'";
+  await page.waitForFunction(cond, undefined, { timeout, polling: 250 }).catch(() => undefined);
+}
+
 /** 수집 실패(사용자에게 보여 줄 검증된 문장) */
 export class CaptureError extends Error {
   override name = "CaptureError";
@@ -86,6 +92,7 @@ export const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
   sections = sections.slice(0, ${maxSections});
   const abs = (src) => { try { return new URL(src, location.href).href; } catch { return ""; } };
   const out = sections.map((sec, index) => {
+    sec.setAttribute("data-crm-sec", String(index));
     const r = rectOf(sec);
     const texts = [];
     const seen = new Set();
@@ -173,35 +180,74 @@ export const EXTRACT_SCRIPT = (maxSections: number) => `(() => {
 export const FOCUS_SCRIPT = `(async () => {
   const norm = (s) => (s || "").replace(/\\s+/g, " ").trim();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const findTab = () => Array.from(document.querySelectorAll("button, a, [role=tab]")).find((e) => /^(제품 ?)?특장점$/.test(norm(e.textContent)));
+  // "특장점" 탭과 그 내용 패널 찾기. 위쪽 요소로 거슬러 올라가며 범위를 넓히지 않습니다
+  // (상단 고정 메뉴의 "특장점" 버튼처럼 패널이 없는 것을 고르면 페이지 전체가 범위가 되기 때문).
+  // 패널: aria-controls 대상 → 바로 다음 형제 요소(삼성닷컴 li > button + div.tab_con) → #앵커 대상.
+  const bodyLen = norm(document.body.textContent).length || 1;
+  const panelOf = (tab) => {
+    const ctrl = tab.getAttribute("aria-controls");
+    const byCtrl = ctrl ? document.getElementById(ctrl) : null;
+    const href = tab.getAttribute("href") || "";
+    const byHref = href.startsWith("#") && href.length > 1 ? document.getElementById(href.slice(1)) : null;
+    for (const panel of [byCtrl, tab.nextElementSibling, byHref]) {
+      if (!panel || panel.contains(tab)) continue;
+      const len = norm(panel.textContent).length;
+      // 내용이 있고(200자 이상), 페이지 대부분을 덮지 않는 패널만(구매 정보까지 포함하는 큰 묶음 제외)
+      if (len >= 200 && len < bodyLen * 0.6) return panel;
+    }
+    return null;
+  };
+  const findTab = () => {
+    for (const e of Array.from(document.querySelectorAll("button, a, [role=tab]"))) {
+      if (!/^(제품 ?)?특장점$/.test(norm(e.textContent))) continue;
+      const panel = panelOf(e);
+      if (panel) return { tab: e, panel };
+    }
+    return null;
+  };
   // 제품 상세(특장점)는 스크립트로 늦게 그려지는 경우가 많아 잠시 기다립니다(구매 페이지는 최대 8초).
   const deadline = Date.now() + (location.pathname.includes("/buy/") ? 8000 : 3000);
-  let tab = findTab();
-  while (!tab && Date.now() < deadline) { await wait(500); tab = findTab(); }
-  if (!tab) return { scope: "page", expanded: 0 };
+  let found = findTab();
+  while (!found && Date.now() < deadline) { await wait(500); found = findTab(); }
+  if (!found) return { scope: "page", expanded: 0 };
+  const tab = found.tab;
   const active = tab.getAttribute("aria-selected") === "true" || /(^|\\s)(active|on|selected)(\\s|$)/.test(typeof tab.className === "string" ? tab.className : "");
   if (!active) { tab.click(); await wait(800); }
-  let scope = null;
-  const controls = tab.getAttribute("aria-controls");
-  if (controls) scope = document.getElementById(controls);
-  if (!scope) {
-    for (let a = tab.parentElement; a && a !== document.body; a = a.parentElement) {
-      if (norm(a.textContent).length - norm(tab.textContent).length > 1000) { scope = a; break; }
-    }
-  }
-  if (!scope) return { scope: "page", expanded: 0 };
+  const scope = panelOf(tab) || found.panel;
   scope.setAttribute("data-crm-scope", "features");
-  for (let i = 0; i < 20 && norm(scope.textContent).length < 3000; i++) await wait(500);
+  // 특장점 본문은 조각조각 늦게 들어옵니다. 글자 수가 1.5초 동안 그대로일 때까지(최대 10초) 기다립니다.
+  const settle = async (limitMs) => {
+    const until = Date.now() + limitMs;
+    let last = -1;
+    let stableSince = Date.now();
+    while (Date.now() < until) {
+      const len = scope.textContent.length;
+      if (len !== last) { last = len; stableSince = Date.now(); }
+      else if (len >= 3000 && Date.now() - stableSince >= 1500) return;
+      await wait(300);
+    }
+  };
+  await settle(10000);
   // 접힌 내용 펼치기(최대 5번). 이동하는 링크와 리뷰 더보기는 누르지 않습니다.
   let expanded = 0;
-  for (let round = 0; round < 5; round++) {
-    const btn = Array.from(scope.querySelectorAll("button, [role=button], a[href^='#'], a[href^='javascript']")).find((b) => {
+  const findMore = () =>
+    Array.from(scope.querySelectorAll("button, [role=button], a[href^='#'], a[href^='javascript']")).find((b) => {
       const t = norm(b.textContent);
       if (b.dataset.crmClicked || t.length > 20 || /리뷰|후기|댓글/.test(t)) return false;
       if (!/(더보기|펼치기|자세히 보기|전체 보기)$/.test(t)) return false;
       const r = b.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
+  // 특장점 내용과 "더보기"는 화면에 들어와야 불러오는 경우가 많습니다. 범위로 스크롤해 내려가며 최대 8초 찾습니다.
+  scope.scrollIntoView({ block: "start" });
+  await wait(600);
+  for (let i = 0; i < 16 && !findMore(); i++) {
+    const bottom = scope.getBoundingClientRect().bottom;
+    if (bottom > window.innerHeight) window.scrollBy(0, Math.floor(window.innerHeight * 0.8));
+    await wait(500);
+  }
+  for (let round = 0; round < 5; round++) {
+    const btn = findMore();
     if (!btn) break;
     btn.dataset.crmClicked = "1";
     btn.scrollIntoView({ block: "center" });
@@ -209,7 +255,20 @@ export const FOCUS_SCRIPT = `(async () => {
     expanded++;
     await wait(1200);
   }
-  return { scope: "features", expanded };
+  // 버튼이 없거나(페이지 스크립트가 늦게 돎) 눌러도 그대로면, 세로로 잘린 상자(높이 고정 + 넘침 숨김)를 직접 펼칩니다.
+  // 내용은 이미 문서 안에 있습니다. 가로로 넘치는 캐러셀이나 작은 말줄임(높이 300px 미만)은 건드리지 않습니다.
+  let unclipped = 0;
+  for (const el of Array.from(scope.querySelectorAll("*")).slice(0, 5000)) {
+    if (el.clientHeight < 300 || el.scrollHeight <= el.clientHeight + 100) continue;
+    const cs = getComputedStyle(el);
+    if (cs.overflowY !== "hidden" && cs.overflow !== "hidden") continue;
+    el.style.setProperty("height", "auto", "important");
+    el.style.setProperty("max-height", "none", "important");
+    el.style.setProperty("overflow", "visible", "important");
+    unclipped++;
+  }
+  if (unclipped) await settle(4000);
+  return { scope: "features", expanded: expanded + unclipped };
 })()`;
 
 export const SCROLL_SCRIPT = (maxHeight: number) => `(async () => {
@@ -261,8 +320,17 @@ export class PlaywrightPageCapturer {
       serviceWorkers: "block",
       acceptDownloads: false,
     });
+    // 삼성닷컴 스크립트는 navigator.platform이 Linux면 안드로이드로 보고 앱 로그인(intent://)·모바일 경로로 갈라져
+    // 특장점 본문을 일부만 불러옵니다(서버 컨테이너가 Linux). 데스크톱 화면을 받도록 platform만 데스크톱 값으로 둡니다.
+    // User-Agent는 그대로 수집기 이름을 밝힙니다.
+    // 문자열로 넘깁니다(함수로 넘기면 tsx 변환이 넣는 보조 함수 때문에 브라우저에서 조용히 실패할 수 있음).
+    await context.addInitScript({ content: `Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });` });
     const limits = this.limits;
     let requests = 0;
+    // 단계별 경과 시간(ms, 진단용. 화면에는 보이지 않음)
+    const started = Date.now();
+    const timings: Record<string, number> = {};
+    const mark = (k: string) => (timings[k] = Date.now() - started);
     let bytes = 0;
     let over = false;
     const timer = setTimeout(() => void context.close().catch(() => undefined), limits.timeoutMs);
@@ -294,6 +362,7 @@ export class PlaywrightPageCapturer {
         // 응답이 오기 시작하면(commit) 진행합니다. 일부 네트워크에서는 막힌 하위 요청 때문에
         // DOMContentLoaded가 수십 초 늦어지므로, 아래에서 상한을 두고 기다린 뒤 그대로 읽습니다.
         res = await page.goto(url, { waitUntil: "commit", timeout: 20_000 });
+        mark("commit");
       } catch {
         throw new CaptureError("페이지를 열 수 없습니다. 주소와 robots.txt 허용 여부를 확인하세요.");
       }
@@ -303,40 +372,58 @@ export class PlaywrightPageCapturer {
       if (!(await guard.allowNavigation(finalUrl)) || /\/(login|signin|account)\b/i.test(new URL(finalUrl).pathname)) {
         throw new CaptureError("허용하지 않는 주소(다른 도메인·로그인 페이지 등)로 이동해 수집을 멈췄습니다.");
       }
-      await page.waitForLoadState("domcontentloaded", { timeout: 15_000 }).catch(() => undefined);
+      // Playwright의 로딩 이벤트(waitForLoadState)는 쓰지 않습니다. 페이지가 intent:// 같은 주소로 이동을 시도하면
+      // (수집기가 막음) 그 이동의 이벤트를 기다리느라 문서가 다 불러진 뒤에도 상한까지 멈추기 때문입니다.
+      // 대신 문서 안의 readyState를 직접 봅니다.
+      await waitReady(page, "interactive", 15_000);
       // 본문이 채워질 때까지(최대 10초) 기다립니다. 문서가 끝나지 않아도 이미 받은 DOM으로 진행합니다.
       await page
         .waitForFunction("document.body && document.body.innerText.length > 200 && document.images.length > 0", undefined, { timeout: 10_000 })
         .catch(() => undefined);
-      await page.waitForLoadState("load", { timeout: 5_000 }).catch(() => undefined);
+      await waitReady(page, "complete", 5_000);
+      mark("loaded");
       let focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as { scope: "features" | "page"; expanded: number };
       // 구매 페이지는 특장점(제품 상세)이 늦게 오거나 아예 안 오는 경우가 있어 새로 불러와 다시 봅니다(최대 2번).
       // 그래도 없으면 구매 정보로 초안을 만들지 않고 멈춥니다(AI 호출 전).
       const isBuyPage = /\/buy\//.test(new URL(finalUrl).pathname);
       for (let retry = 0; isBuyPage && focus.scope !== "features" && retry < 2; retry++) {
         await page.reload({ waitUntil: "commit", timeout: 20_000 }).catch(() => undefined);
-        await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => undefined);
+        await waitReady(page, "interactive", 10_000);
         focus = (await page.evaluate(FOCUS_SCRIPT).catch(() => ({ scope: "page", expanded: 0 }))) as typeof focus;
       }
       if (isBuyPage && focus.scope !== "features") {
         throw new CaptureError("제품 상세(특장점) 영역을 불러오지 못했습니다. 구매 정보만으로는 초안을 만들지 않습니다. 잠시 후 다시 수집하세요.");
       }
+      mark("focus");
       await page.evaluate(SCROLL_SCRIPT(limits.maxScrollHeight));
-      await page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => undefined);
+      mark("scroll");
+      // 스크롤로 불러온 lazy 이미지가 끝날 시간을 잠깐 줍니다(networkidle은 위와 같은 이유로 쓰지 않음).
+      await page.waitForTimeout(1_500);
       const raw = (await page.evaluate(EXTRACT_SCRIPT(limits.maxSections))) as {
         title: string;
         sections: import("@crm/domain").CaptureSection[];
         pageTexts: import("@crm/domain").CaptureText[];
       };
+      mark("extract");
       const screenshots = new Map<number, Uint8Array>();
+      // 섹션 요소 단위로 찍습니다(페이지 전체를 다시 그리는 fullPage 캡처보다 훨씬 빠름). 섹션마다 5초 상한.
       for (const s of raw.sections) {
         if (s.height < 1) continue;
         const shot = await page
-          .screenshot({ type: "jpeg", quality: 60, fullPage: true, clip: { x: 0, y: Math.max(0, s.top), width: 1280, height: Math.min(s.height, 2400) } })
+          .locator(`[data-crm-sec="${s.index}"]`)
+          .screenshot({ type: "jpeg", quality: 60, timeout: 5_000, animations: "disabled" })
           .catch(() => null);
         if (shot) screenshots.set(s.index, new Uint8Array(shot));
       }
-      return { capture: { url, finalUrl, title: raw.title.slice(0, 300), sections: raw.sections, pageTexts: raw.pageTexts, scope: focus.scope, expanded: focus.expanded }, screenshots };
+      mark("screenshots");
+      timings.requests = requests;
+      timings.mbytes = Math.round(bytes / 1e6);
+      timings.over = over ? 1 : 0;
+      timings.platform = (await page.evaluate("navigator.platform === 'Win32' ? 1 : 0").catch(() => -1)) as number;
+      return {
+        capture: { url, finalUrl, title: raw.title.slice(0, 300), sections: raw.sections, pageTexts: raw.pageTexts, scope: focus.scope, expanded: focus.expanded, timings },
+        screenshots,
+      };
     } catch (err) {
       if (err instanceof CaptureError) throw err;
       throw new CaptureError("페이지를 수집하지 못했습니다. 시간·요청 수 상한을 넘었거나 페이지가 응답하지 않습니다.");

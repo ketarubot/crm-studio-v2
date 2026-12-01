@@ -24,7 +24,7 @@ export const FIELD_HELP = {
     label: "수집할 페이지 주소",
     placeholder: "예: https://www.samsung.com/sec/event/galaxy-z-fold8/",
     help: "www.samsung.com의 https 주소",
-    more: "검색·이메일(edm)·내부 데이터 경로와 robots.txt가 막은 경로는 수집하지 않습니다. 제품 구매 페이지는 특장점 영역만 읽습니다. 비전 모델을 섹션 6개마다 1번 부릅니다(보통 1~7번).",
+    more: "검색·이메일(edm)·내부 데이터 경로와 robots.txt가 막은 경로는 수집하지 않습니다. 제품 구매 페이지는 특장점 영역만 읽습니다. 비전 모델을 섹션 8개마다 1번 부릅니다(보통 1~8번).",
   },
   productName: { label: "제품명", placeholder: "예: 갤럭시 Z 폴드8", help: "필수 · 1~100자", more: "제품명 속 숫자(예: 폴드8의 8)는 카피 검사에서 허용됩니다." },
   productCategory: { label: "카테고리", help: "", more: "외형 특징 필드와 이미지 검사 항목을 정할 때 씁니다." },

@@ -21,9 +21,9 @@ export const CRAWL_LIMITS = {
   maxBytes: 40 * 1024 * 1024,
   /** 스크롤할 최대 높이(px) */
   maxScrollHeight: 40_000,
-  maxSections: 40,
+  maxSections: 60,
   /** AI 호출 1회에 넣는 섹션 수(섹션마다 캡처 1장) */
-  sectionsPerCall: 6,
+  sectionsPerCall: 8,
   maxImageCandidates: 24,
   /** 이 크기보다 작은 이미지는 장식 아이콘으로 보고 콘텐츠 이미지에서 뺍니다(짧은 변, CSS px) */
   iconMaxSide: 64,
@@ -255,6 +255,8 @@ export interface PageCapture {
   scope?: "features" | "page";
   /** 펼친 "더보기" 버튼 수 */
   expanded?: number;
+  /** 수집 단계별 경과 시간(ms, 진단용) */
+  timings?: Record<string, number>;
 }
 
 /** 섹션 밖 문구를 한 덩어리로(중복 제거, 12000자 상한). 섹션 안에 이미 있는 문구는 뺍니다. */
@@ -423,6 +425,7 @@ export function buildCrawlPrompt(input: {
       "- 같은 모양의 카드가 반복되면 repeat로 묶습니다: count=카드 수, item=카드 1장의 슬롯, item_texts=카드마다 item.copy_slots 순서대로의 원문. 반복이 아니면 repeat=null.",
       "- 시뮬레이터·계산기·동영상 플레이어·지도·입력 폼처럼 이메일로 옮길 수 없는 인터랙티브 블록은 email_unsupported=true.",
       "- product_names: 그 POD가 다루는 제품 이름. products: 이 묶음에 나온 제품(이름은 페이지 표기대로), image_ids는 그 제품의 단독 사진으로 보이는 이미지 id만.",
+      "- 같은 제품을 다른 표기(모델명·용량·색상·괄호 설명을 붙인 이름 등)로 부르면 하나로 합쳐 가장 짧은 제품명 하나만 씁니다. 페이지 제목에 있는 제품이 주인공입니다. 다른 제품은 그 POD의 주제일 때만 넣습니다.",
       "- label은 그 구역을 알아볼 짧은 한국어 이름(40자 이내).",
       "- 문구가 이미지 안에만 있는 섹션(통이미지)은 캡처에서 읽거나, '섹션 밖 문구'(접근성용 숨은 텍스트일 때가 많음)에서 그 섹션에 해당하는 부분을 찾아 원문으로 씁니다. 섹션 밖 문구는 이번 묶음 섹션에 해당하는 부분만 씁니다.",
     ].join("\n"),
