@@ -1,6 +1,6 @@
 import {
   CandidateLoopError,
-  OUTPUT_SCHEMAS,
+  outputSchemaFor,
   PERSONA_PRESETS,
   runCandidateLoop,
   searchOrders,
@@ -61,7 +61,7 @@ export class LoopCandidateGenerator implements CandidateGenerator {
               system: c.prompt.system,
               user: c.prompt.user,
               schemaName: `${input.stage}_candidate`,
-              schema: OUTPUT_SCHEMAS[input.stage],
+              schema: outputSchemaFor(input.stage, input.slots),
               attempt: { variant_index: c.index, round: c.round, reason: c.reason },
             });
             calls.push(...out.calls);

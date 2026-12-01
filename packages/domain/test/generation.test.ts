@@ -109,3 +109,37 @@ describe("독립 전략 후보 생성 루프(F-11)", () => {
     await expect(runCandidateLoop(ctx("copy"), 3, () => ({}), async (c) => copyRaw(c.index, { reason: "" }))).rejects.toThrow(/^독립 후보\/다양성 검증 실패: 1안 제안 이유가 비어 있습니다/);
   });
 });
+
+describe("출력 스키마: 슬롯마다 필수 속성(빠뜨림 방지)", async () => {
+  const { outputSchemaFor, outputKey, parseCandidate } = await import("../src/index.js");
+  type Schema = { required: string[]; properties: Record<string, { required?: string[]; properties?: Record<string, unknown>; additionalProperties?: boolean }> };
+
+  it("카피: 생성 대상 슬롯(원문 있음, spec·legal 제외)만 모두 필수", () => {
+    const sch = outputSchemaFor("copy", ctx("copy").slots) as unknown as Schema;
+    expect(sch.required).toEqual(["title", "reason", "subject", "slots"]);
+    expect(sch.properties.slots!.required).toEqual(["pod_hero__0__headline", "pod_hero__0__body"]);
+    expect(sch.properties.slots!.additionalProperties).toBe(false);
+  });
+
+  it("이미지: 모든 이미지 슬롯이 필수이고 각각 prompt·template·composition", () => {
+    const sch = outputSchemaFor("image", ctx("image").slots) as unknown as Schema;
+    expect(sch.properties.slots!.required).toEqual(["pod_hero__0__main"]);
+  });
+
+  it("출력 키 객체를 원래 슬롯 주소로 되돌리고, 예전 배열 형식도 읽는다", () => {
+    const slots = ctx("copy").slots;
+    const fromObj = parseCandidate("copy", 0, { title: "1안", reason: "r", subject: "s", slots: { [outputKey("pod_hero/0/headline")]: "가", [outputKey("pod_hero/0/body")]: "나" } }, slots);
+    expect("payload" in fromObj && fromObj.payload.slots).toEqual({ "pod_hero/0/headline": "가", "pod_hero/0/body": "나" });
+    const fromArr = parseCandidate("copy", 0, copyRaw(0), slots);
+    expect("payload" in fromArr && Object.keys(fromArr.payload.slots as object)).toEqual(["pod_hero/0/headline", "pod_hero/0/body"]);
+    const img = parseCandidate("image", 0, { title: "1안", reason: "r", slots: { pod_hero__0__main: { prompt: "p", template: "t", composition: "c" } } }, ctx("image").slots);
+    expect("payload" in img && img.payload.slots).toEqual({ "pod_hero/0/main": { prompt: "p", scene_spec: { template: "t", composition: "c" } } });
+  });
+
+  it("프롬프트가 출력 키와 '빠짐없이' 규칙을 알려 준다", () => {
+    const p = buildCandidatePrompt(ctx("copy"), 0, { fixes: ["후보 1과(와) 내용이 같습니다."] });
+    expect(p.user).toContain("출력 키 pod_hero__0__headline");
+    expect(p.system).toContain("하나도 빠짐없이");
+    expect(p.user).toContain("모든 슬롯을 빠짐없이 다시 씁니다");
+  });
+});

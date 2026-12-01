@@ -3,7 +3,7 @@ import { z } from "zod";
 import { schema, type Db } from "@crm/db";
 import {
   MSG,
-  OUTPUT_SCHEMAS,
+  outputSchemaFor,
   buildCandidatePrompt,
   canonicalHash,
   diversityItem,
@@ -286,7 +286,7 @@ export async function suggestCandidate(db: Db, model: TextModel | null, actor: A
   let data: unknown;
   let calls: AiCallRecord[];
   try {
-    const out = await model.generateJson({ purpose: `suggest.${input.stage}`, system: prompt.system, user: prompt.user, schemaName: `${input.stage}_candidate`, schema: OUTPUT_SCHEMAS[input.stage] });
+    const out = await model.generateJson({ purpose: `suggest.${input.stage}`, system: prompt.system, user: prompt.user, schemaName: `${input.stage}_candidate`, schema: outputSchemaFor(input.stage, ctx.slots) });
     data = out.data;
     calls = out.calls;
   } catch (err) {
@@ -296,7 +296,7 @@ export async function suggestCandidate(db: Db, model: TextModel | null, actor: A
     }
     throw err;
   }
-  const parsed = parseCandidate(input.stage, variant.position, data);
+  const parsed = parseCandidate(input.stage, variant.position, data, ctx.slots);
   const problems = "problems" in parsed ? parsed.problems : validateInSet(input.stage, { ...parsed, title: variant.title, reason: variant.reason }, gen.variants.filter((v) => v.id !== variant.id), ctx);
   if (problems.length && calls.length) ((calls.at(-1)!.outcome = "invalid"), (calls.at(-1)!.errorCode = "validation"));
   await record(calls);

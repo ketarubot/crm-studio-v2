@@ -73,8 +73,33 @@ export const OUTPUT_SCHEMAS: Record<Stage, Record<string, unknown>> = {
   image: obj({ title: str, reason: str, slots: { type: "array", items: obj({ slot_key: str, prompt: str, template: str, composition: str }) } }),
 };
 
-/** 모델 출력(JSON) → 후보. 형식이 틀리면 한국어 문제 목록 */
-export function parseCandidate(stage: Stage, index: number, raw: unknown): Candidate | { problems: string[] } {
+/** 출력 키: 슬롯 주소의 "/"를 "__"로(구조화 출력의 속성 이름으로 안전하게) */
+export const outputKey = (slotKey: string) => slotKey.replace(/\//g, "__");
+
+/** 이 단계에서 모델이 반드시 채워야 하는 슬롯(카피: 생성 대상, 이미지: 모든 이미지 슬롯) */
+export function requiredSlots(stage: Stage, slots: FlatSlot[]): FlatSlot[] {
+  if (stage === "copy") return slots.filter(isGeneratedCopySlot);
+  if (stage === "image") return slots.filter((s) => s.kind === "image");
+  return [];
+}
+
+/**
+ * 구조화 출력 스키마. 카피·이미지는 슬롯마다 필수 속성을 둔 객체로 받아, 모델이 슬롯을 빠뜨릴 수 없게 합니다
+ * (배열로 받으면 다시 만들 때 일부 슬롯을 빼먹는 일이 있었음).
+ */
+export function outputSchemaFor(stage: Stage, slots: FlatSlot[]): Record<string, unknown> {
+  if (stage === "order") return OUTPUT_SCHEMAS.order;
+  const req = requiredSlots(stage, slots);
+  const item = stage === "copy" ? str : obj({ prompt: str, template: str, composition: str });
+  const slotObj = obj(Object.fromEntries(req.map((s) => [outputKey(s.slot_key), item])));
+  return stage === "copy" ? obj({ title: str, reason: str, subject: str, slots: slotObj }) : obj({ title: str, reason: str, slots: slotObj });
+}
+
+/**
+ * 모델 출력(JSON) → 후보. 형식이 틀리면 한국어 문제 목록.
+ * slots는 출력 키 객체(outputSchemaFor)와 예전 배열 형식([{slot_key, ...}]) 둘 다 받습니다.
+ */
+export function parseCandidate(stage: Stage, index: number, raw: unknown, ctxSlots: FlatSlot[] = []): Candidate | { problems: string[] } {
   const r = (raw ?? {}) as Record<string, unknown>;
   const title = typeof r.title === "string" ? r.title.trim() : "";
   const reason = typeof r.reason === "string" ? r.reason.trim() : "";
@@ -83,16 +108,25 @@ export function parseCandidate(stage: Stage, index: number, raw: unknown): Candi
     if (!Array.isArray(r.order) || !r.order.every((x) => typeof x === "string")) return { problems: ["order는 POD id 배열이어야 합니다."] };
     return { ...base, payload: { order: r.order } };
   }
-  if (!Array.isArray(r.slots)) return { problems: ["slots 배열이 없습니다."] };
+  // 출력 키 객체 → [slot_key, 값] 목록으로 통일
+  let entries: [string, Record<string, unknown> | string][];
+  if (Array.isArray(r.slots)) {
+    entries = (r.slots as Record<string, unknown>[])
+      .filter((s) => typeof s?.slot_key === "string")
+      .map((s) => [s.slot_key as string, stage === "copy" ? (s.text as string) : s]);
+  } else if (r.slots && typeof r.slots === "object") {
+    const byKey = new Map(ctxSlots.map((s) => [outputKey(s.slot_key), s.slot_key]));
+    entries = Object.entries(r.slots as Record<string, unknown>).map(([k, v]) => [byKey.get(k) ?? k, v as Record<string, unknown> | string]);
+  } else return { problems: ["slots가 없습니다."] };
   if (stage === "copy") {
     const slots: Record<string, string> = {};
-    for (const s of r.slots as { slot_key?: unknown; text?: unknown }[]) if (typeof s.slot_key === "string" && typeof s.text === "string") slots[s.slot_key] = s.text;
+    for (const [k, v] of entries) if (typeof v === "string") slots[k] = v;
     return { ...base, payload: { subject: typeof r.subject === "string" ? r.subject : "", slots } };
   }
   const slots: Record<string, { prompt: string; scene_spec: { template: string; composition: string } }> = {};
-  for (const s of r.slots as Record<string, unknown>[]) {
-    if (typeof s.slot_key !== "string" || typeof s.prompt !== "string") continue;
-    slots[s.slot_key] = { prompt: s.prompt, scene_spec: { template: String(s.template ?? ""), composition: String(s.composition ?? "") } };
+  for (const [k, v] of entries) {
+    if (!v || typeof v !== "object" || typeof v.prompt !== "string") continue;
+    slots[k] = { prompt: v.prompt, scene_spec: { template: String(v.template ?? ""), composition: String(v.composition ?? "") } };
   }
   return { ...base, payload: { slots } };
 }
@@ -212,8 +246,8 @@ function structureText(ctx: GenContext): string {
       const slots = ctx.slots.filter((s) => s.pod_id === pod.id);
       const lines = slots.map((s) =>
         s.kind === "copy"
-          ? `  - ${s.slot_key} [${s.role}${isGeneratedCopySlot(s) ? `, 최대 ${s.max_length}자` : ", 원문 그대로"}]: ${s.source_text ?? ""}`
-          : `  - ${s.slot_key} [이미지 ${s.aspect_ratio}, ${s.purpose}, 장면 템플릿: ${sceneTemplatesFor(slotCategory(s, ctx.products)).join("|")}]`,
+          ? `  - ${s.slot_key}${isGeneratedCopySlot(s) ? ` (출력 키 ${outputKey(s.slot_key)})` : ""} [${s.role}${isGeneratedCopySlot(s) ? `, 최대 ${s.max_length}자` : ", 원문 그대로"}]: ${s.source_text ?? ""}`
+          : `  - ${s.slot_key} (출력 키 ${outputKey(s.slot_key)}) [이미지 ${s.aspect_ratio}, ${s.purpose}, 장면 템플릿: ${sceneTemplatesFor(slotCategory(s, ctx.products)).join("|")}]`,
       );
       const prods = ctx.products.filter((p) => pod.products.includes(p.key)).map((p) => p.name);
       return `${i + 1}. ${pod.id} "${pod.label}" (${pod.type}${pod.locked_position ? ", 위치 고정" : ""}${pod.role_tags.length ? `, 태그: ${pod.role_tags.join("/")}` : ""}${prods.length ? `, 제품: ${prods.join(", ")}` : ""}${pod.overlay_hint ? `, 오버레이 카피 자리: ${pod.overlay_hint.v}-${pod.overlay_hint.h}` : ""})\n${lines.join("\n")}`;
@@ -231,7 +265,8 @@ export function buildCandidatePrompt(ctx: GenContext, index: number, extras: Pro
     "reason은 이 후보를 제안하는 이유를 100자 이내로 씁니다.",
     `소구 강도: ${INTENSITY_TEXT[ctx.brief.intensity]}`,
     ...(ctx.stage === "copy" ? copyPolicyRules(ctx.locale, ctx.trademarkMode) : []),
-    ...(ctx.stage === "copy" ? ["spec·legal 역할 슬롯과 원문이 없는 슬롯은 출력하지 않습니다(원문 그대로 씁니다)."] : []),
+    ...(ctx.stage === "copy" ? ["slots에는 출력 키가 있는 슬롯을 하나도 빠짐없이 모두 씁니다. spec·legal 역할 슬롯과 원문이 없는 슬롯은 원문 그대로 쓰므로 출력하지 않습니다."] : []),
+    ...(ctx.stage === "image" ? ["slots에는 모든 이미지 슬롯을 출력 키로 하나도 빠짐없이 씁니다."] : []),
     ...(ctx.stage === "image" ? [...IMAGE_PROMPT_RULES, "오버레이 카피 자리가 있는 POD는 그 영역을 비우고 디테일을 낮추라고 프롬프트에 씁니다.", "가상 과제용 비주얼입니다. 제품 전체가 보이게 합니다."] : []),
   ];
   const parts: string[] = [`[전략] ${dir.name}: ${dir.guide}`];
@@ -247,7 +282,7 @@ export function buildCandidatePrompt(ctx: GenContext, index: number, extras: Pro
     parts.push(`[허용 순서 목록] 이 중 하나를 고르세요. 이 전략에 맞는 추천: ${index + 1}번\n${ctx.allowedOrders.map((o, i) => `${i + 1}. ${o.join(" > ")}`).join("\n")}`);
   }
   if (extras.rag) parts.push(extras.rag);
-  if (extras.fixes?.length) parts.push(`[검증 수정 지시] 이전 출력의 문제를 고치세요.\n${extras.fixes.map((f) => `- ${f}`).join("\n")}`);
+  if (extras.fixes?.length) parts.push(`[검증 수정 지시] 이전 출력의 문제를 고치세요. 고칠 때도 모든 슬롯을 빠짐없이 다시 씁니다.\n${extras.fixes.map((f) => `- ${f}`).join("\n")}`);
 
   const selected = [
     ctx.selected.order && `선택된 순서: ${(ctx.selected.order.order as string[]).join(" > ")}`,
@@ -303,7 +338,7 @@ export async function runCandidateLoop(
     const prompt = buildCandidatePrompt(ctx, index, { ...extrasFor(index), ...(fixes.length ? { fixes } : {}) });
     callCount++;
     const raw = await call({ index, round, reason, prompt });
-    const parsed = parseCandidate(ctx.stage, index, raw);
+    const parsed = parseCandidate(ctx.stage, index, raw, ctx.slots);
     if ("problems" in parsed) {
       cands[index] = null;
       problems[index] = parsed.problems;
